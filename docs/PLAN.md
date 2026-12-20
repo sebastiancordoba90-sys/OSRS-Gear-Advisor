@@ -88,8 +88,7 @@ every 1.5 s, a 7-day cache, back-off on 429. A full refresh is roughly 30–60 r
 - **Levels:** real skill levels, from `client.getRealSkillLevel`.
 - **Quests and diaries:** quest states (RuneLite `Quest` API) and achievement diary varbits. These decide what you
   can wear and which unlocks are available.
-- **Account type:** an ironman account (varbit) hides every "buy" recommendation and keeps the untradeable and drop
-  paths.
+- **Account type:** built for a **main account** (GE buying and selling). Ironman support is out of scope.
 
 ### 4.2 Purpose groups ("the same job")
 
@@ -162,7 +161,7 @@ The score is the gain divided by the net cost, ranked per style and per skill:
 - **Combat gain:** DPS change using the standard OSRS formulas (effective level, max hit, attack roll vs defence roll,
   attack speed). They run with your real levels and an assumed setup: boosting potion and prayer, set in config
   (default: super combat with Piety for melee, ranging potion with Rigour if unlocked, …). The DPS is averaged over a
-  small set of reference monsters from `infobox_monster` (low, medium and high defence; configurable). Sets and
+  small set of **general reference monsters** from `infobox_monster`, chosen to span low, medium and high defence (no boss-specific targets). Sets and
   passives are applied from `effects.json`.
 - **Skilling gain:** % faster XP, % more resources, or % XP bonus, from `skilling.json`.
 - **Result:** an "Upgrades" list per style and per skill, e.g. "Best 5m for Melee", "Best value for Mining". A budget
@@ -172,8 +171,7 @@ The score is the gain divided by the net cost, ranked per style and per skill:
 
 ## 5. Prices ("re-market data")
 
-I've read "re-market data" as **reuse the market data the Market Helper already uses**: the OSRS Wiki real-time price
-API. If you meant something else, tell me.
+Confirmed: use **the same source as the Market Helper**, the OSRS Wiki real-time price API.
 
 | Mode | Source | Memory and network |
 |---|---|---|
@@ -255,7 +253,7 @@ OSRS Gear Advisor/
 |---|---|---|
 | **0** ✅ | Repo, build, Wiki client, dataset v1 (stats + item flags), plugin that recognises your gear by slot | `gradlew build` green, dataset bundled, panel lists your bank gear |
 | **1** | Full dataset: requirements, acquisition sources, progression guide tiers, recommended-equipment votes, curated effects and skilling tables, item families. A coverage report | ≥ 95% of tradeable gear has requirements; every curated row cites a Wiki page |
-| **2** | Engine: player state, purpose groups, ladders, tier tags, redundancy rules | Fixture banks (early, mid, late, skiller, ironman) give the expected tags and sell suggestions |
+| **2** | Engine: player state, purpose groups, ladders, tier tags, redundancy rules | Fixture banks (early, mid, late, skiller) give the expected tags and sell suggestions |
 | **3** | Prices, upgrade chains with net cost, DPS model, skilling gains, bang-for-buck ranking | DPS matches the Wiki DPS calculator within 1% on 20 reference setups |
 | **4** | UI: four tabs, bank overlay, keep-list, config | Usable end to end in the dev client |
 | **5** | Polish: Titan trend integration, performance pass against section 7, weekly data refresh with a diff summary | All budgets green |
@@ -273,10 +271,9 @@ OSRS Gear Advisor/
 
 ---
 
-## 11. Open questions
+## 11. Decided
 
-1. **GitHub repo.** I need a private repo to push to (see README).
-2. **Ironman?** Is this for a main account (GE buying) or an ironman? The plan supports both; I'm defaulting to main.
-3. **DPS reference targets.** Generic low, medium and high defence targets, or the bosses you actually do?
-4. **Plugin Hub, ever?** If yes, the private-only shortcuts (dev client jar) change; the code is already Hub-compatible
-   Java.
+- Main account (not ironman).
+- Prices: the same Wiki real-time price API as the Market Helper.
+- DPS: general reference monsters spanning low, medium and high defence.
+- Private repo on GitHub; not on the Plugin Hub.
