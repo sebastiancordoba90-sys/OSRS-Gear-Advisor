@@ -35,14 +35,20 @@ import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.Quest;
 import net.runelite.api.QuestState;
+import net.runelite.api.ScriptID;
 import net.runelite.api.Skill;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.ItemContainerChanged;
+import net.runelite.api.events.ScriptPostFired;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.events.VarbitChanged;
+import net.runelite.api.events.WidgetClosed;
+import net.runelite.api.events.WidgetLoaded;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.VarbitID;
+import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -114,6 +120,8 @@ public class GearAdvisorPlugin extends Plugin
 	/** Canonical item id → bank tab (1-9, 0 the main tab), from the last bank read. */
 	private volatile Map<Integer, Integer> bankTabs = Collections.emptyMap();
 	private volatile boolean monstersSent;
+	/** Canonical ids, sorted, the bank should scroll to once it shows one of them; empty when none is wanted. */
+	private volatile int[] scrollTo = new int[0];
 	private LivePrices live;
 	private ScheduledFuture<?> pending;
 	private GearPanel panel;
@@ -129,7 +137,7 @@ public class GearAdvisorPlugin extends Plugin
 	protected void startUp()
 	{
 		panel = new GearPanel(itemManager);
-		panel.setListeners(this::keep, this::unkeep, this::setFocus, overlay::setFind, open ->
+		panel.setListeners(this::keep, this::unkeep, this::setFocus, this::find, open ->
 		{
 			panelOpen = open;
 			if (open)
@@ -141,7 +149,13 @@ public class GearAdvisorPlugin extends Plugin
 		clientToolbar.addNavigation(nav);
 		live = new LivePrices(okHttpClient, gson);
 		overlayManager.add(overlay);
-		clientThread.invokeLater(this::readAll);   // switched on mid-session: no login events will come
+		clientThread.invokeLater(() ->
+		{
+			readAll();   // switched on mid-session: no login events will come
+			Widget bank = client.getWidget(InterfaceID.Bankmain.ITEMS);
+			boolean open = bank != null && !bank.isHidden();
+			SwingUtilities.invokeLater(() -> panel.setBankOpen(open));
+		});
 	}
 
 	/**
@@ -283,6 +297,70 @@ public class GearAdvisorPlugin extends Plugin
 		VarbitID.BANK_TAB_9};
 
 	@Subscribe
+	public void onWidgetLoaded(WidgetLoaded e)
+	{
+		if (e.getGroupId() == InterfaceID.BANKMAIN)
+		{
+			SwingUtilities.invokeLater(() -> panel.setBankOpen(true));
+		}
+	}
+
+	@Subscribe
+	public void onWidgetClosed(WidgetClosed e)
+	{
+		if (e.getGroupId() == InterfaceID.BANKMAIN)
+		{
+			SwingUtilities.invokeLater(() -> panel.setBankOpen(false));
+		}
+	}
+
+	/** The bank redraws (opened, a tab picked, a search): scroll to the item asked for once it's on show. */
+	@Subscribe
+	public void onScriptPostFired(ScriptPostFired e)
+	{
+		if (e.getScriptId() == ScriptID.BANKMAIN_BUILD && scrollTo.length > 0)
+		{
+			scrollBank();
+		}
+	}
+
+	/** Picks these items out in the bank and scrolls to the first one shown (now, or when the bank next shows it). */
+	private void find(int[] ids)
+	{
+		overlay.setFind(ids);
+		int[] want = ids.clone();
+		Arrays.sort(want);
+		scrollTo = want;
+		clientThread.invokeLater(this::scrollBank);
+	}
+
+	/** On the client thread: the first wanted item visible in the bank's item container, scrolled to its middle. */
+	private void scrollBank()
+	{
+		int[] want = scrollTo;
+		Widget box = client.getWidget(InterfaceID.Bankmain.ITEMS);
+		Widget[] kids = box == null || box.isHidden() ? null : box.getDynamicChildren();
+		if (want.length == 0 || kids == null)
+		{
+			return;
+		}
+		for (Widget w : kids)
+		{
+			if (w == null || w.isHidden() || w.getItemId() <= 0
+				|| Arrays.binarySearch(want, itemManager.canonicalize(w.getItemId())) < 0)
+			{
+				continue;
+			}
+			int max = Math.max(0, box.getScrollHeight() - box.getHeight());
+			int y = Math.max(0, Math.min(max, w.getOriginalY() - (box.getHeight() - w.getHeight()) / 2));
+			box.setScrollY(y);
+			client.runScript(ScriptID.UPDATE_SCROLLBAR, InterfaceID.Bankmain.SCROLLBAR, InterfaceID.Bankmain.ITEMS, y);
+			scrollTo = new int[0];
+			return;
+		}
+	}
+
+	@Subscribe
 	public void onStatChanged(StatChanged e)
 	{
 		int i = Skills.index(e.getSkill().getName());
@@ -369,7 +447,7 @@ public class GearAdvisorPlugin extends Plugin
 			Limits limits = account.ironman() ? new Limits(0, config.maxHours()) : new Limits(config.budget(), 0);
 			Prices live = config.precisePrices() ? livePrices : null;
 			Focus focus = Focus.parse(config.focusView(), config.focusTarget(), config.focusMonster(),
-				config.focusSkill(), config.focusActivity());
+				config.focusType(), config.focusTask(), config.focusWeapon(), config.focusSkill(), config.focusActivity());
 			Analysis result = en.analyse(player, ids, qty, keep, prices.withLive(live), limits, focus);
 			int[] sell = new int[result.redundant.size()];
 			for (int i = 0; i < sell.length; i++)
@@ -523,6 +601,9 @@ public class GearAdvisorPlugin extends Plugin
 		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusMonster", f.monster == null ? "" : f.monster);
 		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusSkill", f.skill == null ? "" : f.skill);
 		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusActivity", f.activity == null ? "" : f.activity);
+		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusType", f.type == null ? "" : f.type);
+		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusTask", f.task);
+		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusWeapon", f.weapon.name());
 	}
 
 	private void keep(String name)

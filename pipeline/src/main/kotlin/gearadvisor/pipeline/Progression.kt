@@ -123,6 +123,40 @@ fun recommendedVotes(rows: List<JsonObject>, resolve: (String) -> String?): Pair
     return votes to unresolved
 }
 
+/**
+ * One monster's recommended-equipment table, as its strategy page gives it: the style (melee, ranged, magic), the
+ * table's own label when the page has several for a style, and per slot the tiers best first, each a list of item ids
+ * that are alternatives ("Slayer helmet (i) / Oathplate helm").
+ */
+@Serializable
+data class Rec(val m: String, val s: String, val l: String? = null, val t: Map<String, List<List<Int>>>)
+
+/** Recommended-equipment tables of the monsters we keep, in page order. */
+fun monsterRecs(rows: List<JsonObject>, idOf: (String) -> Int?, monsters: Set<String>): List<Rec> {
+    val out = mutableListOf<Rec>()
+    for (row in rows) {
+        val page = row.text("page_name") ?: continue
+        val monster = page.removeSuffix("/Strategies")
+        if (monster !in monsters) continue
+        val o = runCatching { Json.parseToJsonElement(row.text("json") ?: return@runCatching null).jsonObject }.getOrNull() ?: continue
+        val raw = (o["style"] as? JsonPrimitive)?.content
+        val style = normaliseStyle(raw) ?: continue
+        val table = o["Recommended Equipment"] as? JsonObject ?: continue
+        val slots = LinkedHashMap<String, MutableList<List<Int>>>()
+        for ((slotKey, list) in table) {
+            val slot = GUIDE_SLOT[slotKey]?.takeIf { it != "special" } ?: continue
+            for (cell in (list as? JsonArray).orEmpty()) {
+                val text = (cell as? JsonPrimitive)?.content ?: continue
+                val ids = Regex("""\[\[(?!File:)([^|\]]+)(?:\|[^\]]*)?]]""").findAll(text)
+                    .mapNotNull { idOf(cleanName(it.groupValues[1])) }.distinct().toList()
+                if (ids.isNotEmpty()) slots.getOrPut(slot) { mutableListOf() } += ids
+            }
+        }
+        if (slots.isNotEmpty()) out += Rec(monster, style, raw?.let(::cleanName)?.takeIf { it.isNotBlank() }, slots)
+    }
+    return out
+}
+
 /** The item a recommended-equipment cell names: its last non-file link, else the file name of its icon. */
 fun recName(cell: String): String? {
     val links = Regex("""\[\[(?!File:)([^|\]]+)(?:\|[^\]]*)?]]""").findAll(cell).map { it.groupValues[1] }.toList()

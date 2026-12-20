@@ -5,6 +5,7 @@ import com.gearadvisor.data.Slot;
 import com.gearadvisor.engine.Activity;
 import com.gearadvisor.engine.Analysis;
 import com.gearadvisor.engine.Focus;
+import com.gearadvisor.engine.Purpose;
 import com.gearadvisor.engine.Upgrade;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -30,6 +31,7 @@ import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -75,6 +77,10 @@ public final class GearPanel extends PluginPanel
 	private final JPanel filters = Look.column(null);
 	private final JComboBox<String> area = new JComboBox<>(new String[]{COMBAT, SKILLING});
 	private final JComboBox<Focus.Target> target = new JComboBox<>(Focus.Target.values());
+	private static final String ANY_TYPE = "Any type";
+	private final JComboBox<String> type = new JComboBox<>();
+	private final JCheckBox task = new JCheckBox("On a slayer task");
+	private final JComboBox<Focus.Weapon> weapon = new JComboBox<>();
 	private final IconTextField search = new IconTextField();
 	private final JPanel matches = Look.column(null);
 	private final JToggleButton[] styles = new JToggleButton[4];
@@ -83,6 +89,12 @@ public final class GearPanel extends PluginPanel
 	private final JComboBox<String> skill = new JComboBox<>();
 	private final JComboBox<String> activity = new JComboBox<>();
 	private final IconTextField gearFilter = new IconTextField();
+	private static final String[] GEAR_KINDS = {"All gear", "Melee", "Ranged", "Magic", "Skilling", "Other"};
+	private final JComboBox<String> gearKind = new JComboBox<>(GEAR_KINDS);
+	private final JComboBox<String> gearOrder = new JComboBox<>(new String[]{"By value", "By slot"});
+	private MaterialTabGroup tabGroup;
+	private MaterialTab upgradesTab, gearTab;
+	private boolean bankOpen;
 	private boolean syncing;   // setting the filters from an analysis: not a choice of yours
 	private Focus focus = Focus.OVERALL;
 	private List<String> bosses = Collections.emptyList(), others = Collections.emptyList();
@@ -121,7 +133,7 @@ public final class GearPanel extends PluginPanel
 
 		JPanel display = new JPanel(new BorderLayout());
 		display.setOpaque(false);
-		MaterialTabGroup tabGroup = new MaterialTabGroup(display);
+		tabGroup = new MaterialTabGroup(display);
 		tabGroup.setLayout(new FlowLayout(FlowLayout.LEFT, 6, 0));   // each tab as wide as its name
 		JPanel upgradesPage = Look.column(null);
 		filters.setBorder(BorderFactory.createEmptyBorder(6, 0, 2, 0));
@@ -135,12 +147,27 @@ public final class GearPanel extends PluginPanel
 		gearFilter.setToolTipText("Type part of an item's name");
 		gearFilter.getDocument().addDocumentListener(onType(this::fillGear));
 		gearFilter.addClearListener(this::fillGear);
+		for (JComboBox<String> box : java.util.Arrays.asList(gearKind, gearOrder))
+		{
+			box.setFocusable(false);
+			box.addActionListener(e -> fillGear());
+		}
+		gearKind.setToolTipText("Only gear for one style, skilling tools and outfits, or the rest");
+		gearOrder.setToolTipText("Most valuable first, or grouped by slot");
+		JPanel gearBoxes = new JPanel(new GridLayout(1, 2, 4, 0));
+		gearBoxes.setOpaque(false);
+		gearBoxes.add(gearKind);
+		gearBoxes.add(gearOrder);
 		gearPage.add(Look.gap(6));
+		gearPage.add(sized(gearBoxes));
+		gearPage.add(Look.gap(3));
 		gearPage.add(sized(gearFilter));
 		gearPage.add(gear);
-		MaterialTab upgradesTab = new MaterialTab("Upgrades", tabGroup, upgradesPage);
+		upgradesTab = new MaterialTab("Upgrades", tabGroup, upgradesPage);
 		sellTab = new MaterialTab("Sell", tabGroup, sell);
-		MaterialTab gearTab = new MaterialTab("Gear", tabGroup, gearPage);
+		gearTab = new MaterialTab("Gear", tabGroup, gearPage);
+		gearTab.setOnSelectEvent(() -> bankOpen);   // finding things in a bank that isn't open makes no sense
+		setBankOpen(false);
 		for (MaterialTab t : new MaterialTab[]{upgradesTab, sellTab, gearTab})
 		{
 			tabGroup.addTab(t);
@@ -166,6 +193,19 @@ public final class GearPanel extends PluginPanel
 		onFocus = focus;
 		onFind = find;
 		onVisible = visible;
+	}
+
+	/** The bank interface opened or closed: the Gear tab, and finding in it, work only while it's open. */
+	public void setBankOpen(boolean open)
+	{
+		bankOpen = open;
+		gearTab.setForeground(open ? Color.WHITE : ColorScheme.MEDIUM_GRAY_COLOR);
+		gearTab.setToolTipText(open ? "Everything you own; click one to find it in the bank"
+			: "Open your bank to browse your gear and find it there");
+		if (!open && gearTab.isSelected())
+		{
+			tabGroup.select(upgradesTab);
+		}
 	}
 
 	/** The names the monster search offers. Call on the Swing thread. */
@@ -215,6 +255,10 @@ public final class GearPanel extends PluginPanel
 			focus = a.focus;
 			syncFilters();
 		}
+		else
+		{
+			layoutFilters();   // the hint names the searched monster's Wiki tables once they're known
+		}
 		fillUpgrades();
 		fillSell(iron);
 		fillGear();
@@ -246,7 +290,7 @@ public final class GearPanel extends PluginPanel
 		{
 			Focus.Target t = (Focus.Target) target.getSelectedItem();
 			String m = focus.monster != null && fits(focus.monster, t) ? focus.monster : null;
-			chosen(new Focus(focus.view, t, m, null, null));
+			chosen(combat(focus.view, t, m));
 		});
 		search.setIcon(IconTextField.Icon.SEARCH);
 		search.setBackground(ColorScheme.DARKER_GRAY_COLOR);
@@ -265,7 +309,7 @@ public final class GearPanel extends PluginPanel
 		{
 			if (!syncing && focus.monster != null)
 			{
-				chosen(new Focus(focus.view, focus.target, null, null, null));
+				chosen(combat(focus.view, focus.target, null));
 			}
 		});
 		ButtonGroup group = new ButtonGroup();
@@ -278,10 +322,45 @@ public final class GearPanel extends PluginPanel
 			b.setMargin(new Insets(2, 0, 2, 0));
 			b.setToolTipText(i == 0 ? "Every style: the best next upgrades and your setups" : "Your " + v.label
 				.toLowerCase(Locale.ROOT) + " setup and its upgrades, slot by slot");
-			b.addActionListener(e -> chosen(new Focus(v, focus.target, focus.monster, null, null)));
+			b.addActionListener(e -> chosen(combat(v, focus.target, focus.monster)));
 			group.add(b);
 			styles[i] = b;
 		}
+		type.addItem(ANY_TYPE);
+		for (String[] k : Focus.TYPES)
+		{
+			type.addItem(k[1]);
+		}
+		type.setFocusable(false);
+		type.setToolTipText("Monsters of one type: gear made for them (salve amulet, arclight, dragon hunter...) counts");
+		type.addActionListener(e ->
+		{
+			String attr = null;
+			for (String[] k : Focus.TYPES)
+			{
+				if (k[1].equals(type.getSelectedItem()))
+				{
+					attr = k[0];
+				}
+			}
+			chosen(new Focus(focus.view, focus.target, focus.monster, attr, focus.task, focus.weapon, null, null));
+		});
+		task.setFocusable(false);
+		task.setOpaque(false);
+		task.setForeground(Look.MUTED);
+		task.setToolTipText("A black mask or slayer helmet counts as on task");
+		task.addActionListener(e -> chosen(new Focus(focus.view, focus.target, focus.monster, focus.type,
+			task.isSelected(), focus.weapon, null, null)));
+		weapon.setFocusable(false);
+		weapon.setToolTipText("Melee by attack type, ranged by weapon, magic by spellbook or powered staff");
+		weapon.addActionListener(e ->
+		{
+			Focus.Weapon w = (Focus.Weapon) weapon.getSelectedItem();
+			if (w != null)
+			{
+				chosen(new Focus(focus.view, focus.target, focus.monster, focus.type, focus.task, w, null, null));
+			}
+		});
 		skill.addItem(ALL_SKILLS);
 		Activity.SKILLS.forEach(skill::addItem);
 		skill.setFocusable(false);
@@ -299,6 +378,12 @@ public final class GearPanel extends PluginPanel
 			chosen(new Focus(Focus.View.SKILLING, null, null, focus.skill,
 				s == null || Activity.GENERAL.equals(s) ? null : (String) s));
 		});
+	}
+
+	/** A combat focus that keeps the type, task and weapon you picked (the weapon only on its own style). */
+	private Focus combat(Focus.View v, Focus.Target t, String monster)
+	{
+		return new Focus(v, t, monster, focus.type, focus.task, focus.weapon, null, null);
 	}
 
 	/** A filter changed: show it at once, then let the plugin run the analysis again. */
@@ -322,6 +407,21 @@ public final class GearPanel extends PluginPanel
 			Focus f = focus;
 			area.setSelectedItem(f.view.combat() ? COMBAT : SKILLING);
 			target.setSelectedItem(f.target);
+			String tl = Focus.typeLabel(f.type);
+			type.setSelectedItem(tl == null ? ANY_TYPE : tl);
+			task.setSelected(f.task);
+			weapon.removeAllItems();
+			if (f.view.style())
+			{
+				for (Focus.Weapon w : Focus.Weapon.values())
+				{
+					if (w == Focus.Weapon.ANY || w.view == f.view)
+					{
+						weapon.addItem(w);
+					}
+				}
+				weapon.setSelectedItem(f.weapon);
+			}
 			String text = f.monster == null ? "" : f.monster;
 			if (!text.equals(search.getText()))
 			{
@@ -357,6 +457,8 @@ public final class GearPanel extends PluginPanel
 			filters.add(Look.gap(3));
 			filters.add(labelled("Against", target));
 			filters.add(Look.gap(3));
+			filters.add(labelled("Type", type));
+			filters.add(Look.fit(task));
 			filters.add(sized(search));
 			filters.add(matches);
 			filters.add(Look.gap(4));
@@ -367,6 +469,11 @@ public final class GearPanel extends PluginPanel
 				row.add(b);
 			}
 			filters.add(sized(row));
+			if (focus.view.style())
+			{
+				filters.add(Look.gap(3));
+				filters.add(labelled(focus.view == Focus.View.MAGIC ? "Casting" : "Weapon", weapon));
+			}
 			filters.add(Look.gap(2));
 			filters.add(Look.hint(judgedOn()));
 		}
@@ -387,7 +494,11 @@ public final class GearPanel extends PluginPanel
 	{
 		if (focus.monster != null)
 		{
-			return "DPS judged against " + focus.monster + ".";
+			List<String> wiki = last == null || !focus.monster.equals(last.focus.monster) ? Collections.emptyList()
+				: last.wikiTables();
+			return wiki.isEmpty() ? "DPS judged against " + focus.monster + "."
+				: "Ranked by the Wiki's recommended gear for " + focus.monster + ": " + String.join(", ", wiki)
+				+ ". Other styles and slots aren't suggested.";
 		}
 		switch (focus.target)
 		{
@@ -405,15 +516,19 @@ public final class GearPanel extends PluginPanel
 		return t == Focus.Target.ANY || bossSet.contains(monster) == (t == Focus.Target.BOSSES);
 	}
 
-	/** Names for the search: those starting with what you typed first, then those containing it. */
+	/**
+	 * Names for the search: those starting with what you typed first, then those where every word you typed starts a
+	 * word of the name ("the" and "of" ignored: "the doom" finds Doom of Mokhaiotl), then those containing it.
+	 */
 	private List<String> matching(String typed)
 	{
 		String q = typed.trim().toLowerCase(Locale.ROOT);
-		List<String> starts = new ArrayList<>(), contains = new ArrayList<>();
+		List<String> starts = new ArrayList<>(), words = new ArrayList<>(), contains = new ArrayList<>();
 		if (q.isEmpty())
 		{
 			return starts;
 		}
+		List<String> qw = significant(q);
 		Focus.Target t = (Focus.Target) target.getSelectedItem();
 		List<List<String>> pools = new ArrayList<>();
 		if (t != Focus.Target.OTHERS)
@@ -433,6 +548,10 @@ public final class GearPanel extends PluginPanel
 				{
 					starts.add(n);
 				}
+				else if (!qw.isEmpty() && everyWordStarts(qw, significant(l)))
+				{
+					words.add(n);
+				}
 				else if (l.contains(q))
 				{
 					contains.add(n);
@@ -440,8 +559,40 @@ public final class GearPanel extends PluginPanel
 			}
 		}
 		starts.sort(String.CASE_INSENSITIVE_ORDER);
+		words.sort(String.CASE_INSENSITIVE_ORDER);
+		starts.addAll(words);
 		starts.addAll(contains);
 		return starts.size() > MATCHES ? starts.subList(0, MATCHES) : starts;
+	}
+
+	private static List<String> significant(String lower)
+	{
+		List<String> out = new ArrayList<>();
+		for (String w : lower.split("[^a-z0-9']+"))
+		{
+			if (!w.isEmpty() && !w.equals("the") && !w.equals("of"))
+			{
+				out.add(w);
+			}
+		}
+		return out;
+	}
+
+	private static boolean everyWordStarts(List<String> typed, List<String> name)
+	{
+		for (String t : typed)
+		{
+			boolean hit = false;
+			for (String w : name)
+			{
+				hit |= w.startsWith(t);
+			}
+			if (!hit)
+			{
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private void showMatches()
@@ -480,7 +631,7 @@ public final class GearPanel extends PluginPanel
 
 	private void pickMonster(String name)
 	{
-		chosen(new Focus(focus.view, focus.target, name, null, null));
+		chosen(combat(focus.view, focus.target, name));
 	}
 
 	private static JPanel labelled(String text, JComponent box)
@@ -562,7 +713,8 @@ public final class GearPanel extends PluginPanel
 			}
 			findText.setText("<html><b>Finding " + finding.size() + (finding.size() == 1 ? " item" : " items")
 				+ " in your bank</b><br>" + (inBank == 0 ? "None were in it when you last opened it."
-				: "Open the bank: they're framed yellow, the rest dimmed." + where(finding)) + "</html>");
+				: (bankOpen ? "Framed yellow, the rest dimmed; scrolled to the first."
+				: "Open the bank: they're framed yellow, the rest dimmed.") + where(finding)) + "</html>");
 			findBar.setVisible(true);
 		}
 		refresh(this);
@@ -699,7 +851,7 @@ public final class GearPanel extends PluginPanel
 			row.add(body, BorderLayout.CENTER);
 			row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 			Focus.View v = Focus.View.valueOf(st.style.toUpperCase(Locale.ROOT));
-			onClick(row, () -> chosen(new Focus(v, focus.target, focus.monster, null, null)));
+			onClick(row, () -> chosen(combat(v, focus.target, focus.monster)));
 			upgrades.add(Look.fit(row));
 			upgrades.add(Look.gap(4));
 		}
@@ -1196,25 +1348,35 @@ public final class GearPanel extends PluginPanel
 			return;
 		}
 		String q = gearFilter.getText().trim().toLowerCase(Locale.ROOT);
-		gear.add(Look.hint("Everything you own, by slot. Click an item to find it in your bank; hover for where it"
-			+ " sits on its progression."));
-		boolean any = false;
+		String kind = (String) gearKind.getSelectedItem();
+		boolean bySlot = "By slot".equals(gearOrder.getSelectedItem());
+		gear.add(Look.hint("Everything you own" + (bySlot ? ", by slot" : ", most valuable first")
+			+ ". Click an item to scroll to it in your bank; hover for its value and where it sits on its progression."));
+		Map<String, List<Analysis.Owned>> groups = new java.util.LinkedHashMap<>();
 		for (Map.Entry<Slot, List<Analysis.Owned>> e : a.gear.entrySet())
 		{
-			List<Analysis.Owned> shown = new ArrayList<>();
 			for (Analysis.Owned o : e.getValue())
 			{
-				if (q.isEmpty() || o.item.name.toLowerCase(Locale.ROOT).contains(q))
+				if ((q.isEmpty() || o.item.name.toLowerCase(Locale.ROOT).contains(q)) && kindOf(o, kind))
 				{
-					shown.add(o);
+					groups.computeIfAbsent(bySlot ? e.getKey().label() : "", k -> new ArrayList<>()).add(o);
 				}
 			}
-			if (shown.isEmpty())
-			{
-				continue;
-			}
+		}
+		boolean any = false;
+		for (Map.Entry<String, List<Analysis.Owned>> e : groups.entrySet())
+		{
+			List<Analysis.Owned> shown = e.getValue();
+			shown.sort((x, y) -> Long.compare(y.value, x.value));
 			any = true;
-			gear.add(Look.heading(e.getKey().label() + " (" + shown.size() + ")"));
+			if (bySlot)
+			{
+				gear.add(Look.heading(e.getKey() + " (" + shown.size() + ")"));
+			}
+			else
+			{
+				gear.add(Look.gap(4));
+			}
 			JPanel grid = new JPanel(new GridLayout(0, 5, 2, 2));
 			grid.setOpaque(false);
 			grid.setAlignmentX(LEFT_ALIGNMENT);
@@ -1227,7 +1389,8 @@ public final class GearPanel extends PluginPanel
 				ic.setBorder(BorderFactory.createLineBorder(found ? new Color(255, 215, 60)
 					: ColorScheme.MEDIUM_GRAY_COLOR, found ? 2 : 1));
 				ic.setToolTipText("<html><b>" + Look.escape(o.item.name) + "</b>" + (o.quantity > 1 ? " ×" + o.quantity
-					: "") + (o.tier == null ? "" : "<br>" + Look.escape(o.tier.toString())) + "<br>"
+					: "") + (o.value > 0 ? "<br>Worth " + gp(o.value) : "")
+					+ (o.tier == null ? "" : "<br>" + Look.escape(o.tier.toString())) + "<br>"
 					+ Look.escape(location(o.item.id)) + "</html>");
 				ic.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 				int id = o.item.id;
@@ -1247,9 +1410,25 @@ public final class GearPanel extends PluginPanel
 		}
 		if (!any)
 		{
-			gear.add(Look.hint(q.isEmpty() ? "No gear seen yet: open your bank." : "Nothing you own matches that."));
+			gear.add(Look.hint(a.gear.isEmpty() ? "No gear seen yet: open your bank." : "Nothing you own matches that."));
 		}
 		refresh(gear);
+	}
+
+	/** Whether owned gear is of the kind the Gear tab's filter picks. */
+	private static boolean kindOf(Analysis.Owned o, String kind)
+	{
+		boolean melee = o.does(Purpose.Role.MELEE), ranged = o.does(Purpose.Role.RANGED),
+			magic = o.does(Purpose.Role.MAGIC), skilling = o.does(Purpose.Role.TOOL) || o.does(Purpose.Role.OUTFIT);
+		switch (kind == null ? "" : kind)
+		{
+			case "Melee": return melee;
+			case "Ranged": return ranged;
+			case "Magic": return magic;
+			case "Skilling": return skilling;
+			case "Other": return !melee && !ranged && !magic && !skilling;
+			default: return true;
+		}
 	}
 
 	// ---- helpers ---------------------------------------------------------------------------------------------------

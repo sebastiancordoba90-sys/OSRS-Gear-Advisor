@@ -113,25 +113,29 @@ final class Roles
 		}
 		else
 		{
+			// a weapon does its best style's job; armour does every style it adds offence to, best first: barrows
+			// gloves and avernic treads are melee, ranged and magic gear alike, and each style's DPS decides
 			double m = meleeScore(i), r = rangedScore(i), g = magicScore(i);
 			double best = Math.max(m, Math.max(r, g));
-			if (best > 0)
+			double[] scores = {m, r, g};
+			String[] names = {"melee", "ranged", "magic"};
+			Integer[] order = {0, 1, 2};
+			java.util.Arrays.sort(order, (x, y) -> Double.compare(scores[y], scores[x]));
+			for (int k : order)
 			{
-				if (m == best)
+				if (best <= 0 || scores[k] <= 0 || (weapon && scores[k] < best))
+				{
+					continue;
+				}
+				if (k == 0)
 				{
 					addMelee(out, i, slot, weapon);
-					primary = "melee";
 				}
-				if (r == best)
+				else
 				{
-					out.add(new Purpose(Role.RANGED, slot, -1, null));
-					primary = primary == null ? "ranged" : primary;
+					out.add(new Purpose(k == 1 ? Role.RANGED : Role.MAGIC, slot, -1, null));
 				}
-				if (g == best)
-				{
-					out.add(new Purpose(Role.MAGIC, slot, -1, null));
-					primary = primary == null ? "magic" : primary;
-				}
+				primary = primary == null ? names[k] : primary;
 			}
 		}
 		if (!weapon && i.prayer > 0)

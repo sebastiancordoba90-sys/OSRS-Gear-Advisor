@@ -22,14 +22,25 @@ This starts a RuneLite developer client with Gear Advisor loaded. Log in, then:
 - [ ] **Melee:** the equipment grid shows your worn icons, arrows on slots with an upgrade; click a slot: "Now: X", the
   steps above it climbing in gain and cost, one ★, "You can sell for this slot" with bank tabs, and *Find these in your
   bank*. Piety only after Knight Waves (hover the DPS).
-- [ ] A bank placeholder (0 of an item) is not treated as owned; an untradeable faceguard is dismantled in the sales.
+- [ ] A bank placeholder (0 of an item) is not treated as owned; untradeables (faceguard, defenders) never appear in
+  Sell or in a slot's sales.
+- [ ] Search *the doom*, *maggot*, *vard*: each boss is found. Pick Doom of Mokhaiotl: the hint names the Wiki tables
+  (Ranged, Melee punish); Magic has no steps; each Ranged step says *Wiki's best* or *Wiki tier n of m vs Doom*.
+  No ornamented item (*(or)*, *(o)*) anywhere.
+- [ ] **Magic** with a purging staff and a trident against Doom: the purging staff is in the setup. *Casting* → Powered
+  staves: the trident instead.
+- [ ] Type *Dragons*: an anti-dragon shield is never in Sell; hybrid boots and gloves (Avernic treads (max), Barrows
+  gloves) are never replaced by climbing boots or Shayzien gloves.
+- [ ] A worn item stays in its slot (Oathplate legs vs the Maggot King), not an empty slot.
 - [ ] **Skilling:** pick a skill; tools above your best one only. Pick an activity (Woodcutting → XP (felling axe)):
   the plain axe track goes, the felling axe and outfit stay.
   Paths read correctly: sales after tax, buys, "made from your …".
 - [ ] **Sell:** press **Keep** on one item. It moves to "Your keep-list", and the setting "Items to keep" lists it.
   **Remove** brings it back.
 - [ ] **Earned in game:** point-shop and untradeable items, with what they need, after the buyable steps.
-- [ ] **Gear:** icons for everything; the filter narrows by name; hover shows the progression place and bank tab.
+- [ ] **Gear:** greyed and unclickable until the bank opens; then icons, most valuable first (or by slot), the kind and
+  name filters narrow it; hover shows value, progression place and bank tab; a click scrolls the bank to the item
+  (switch to its tab if it's in another one).
 - [ ] **Find:** press Find on a Sell item, open the bank: the rest is dimmed, it has a yellow frame, the yellow bar
   names its tab, and it really is in that tab. **Stop** brings the bank back. With *Frame gear you could sell* on, the
   Sell items get a red frame.

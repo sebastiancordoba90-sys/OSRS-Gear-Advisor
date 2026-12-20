@@ -34,6 +34,13 @@ public final class Analysis
 	/** Coins and platinum tokens you hold (bank, inventory, looting bag), in coins. */
 	public final long cash;
 	public final Focus focus;
+	/** The searched monster's Wiki recommended-equipment tables ("Ranged", "Melee punish"); empty when none. */
+	List<String> wikiTables = Collections.emptyList();
+
+	public List<String> wikiTables()
+	{
+		return wikiTables;
+	}
 
 	Analysis(PlayerState player, Map<Slot, List<Owned>> gear, List<Suggestion> redundant, List<Suggestion> kept,
 		List<Setup> setups, Map<String, List<Upgrade>> upgrades)
@@ -116,13 +123,34 @@ public final class Analysis
 		public final long quantity;
 		public final List<Purpose> purposes;
 		public final TierTag tier;   // null when no ladder fits
+		/** What the stack would bring in (GE after tax, dismantled parts, or alch); 0 when unknown. */
+		public final long value;
 
 		Owned(GearItem item, long quantity, List<Purpose> purposes, TierTag tier)
+		{
+			this(item, quantity, purposes, tier, 0);
+		}
+
+		Owned(GearItem item, long quantity, List<Purpose> purposes, TierTag tier, long value)
 		{
 			this.item = item;
 			this.quantity = quantity;
 			this.purposes = purposes;
 			this.tier = tier;
+			this.value = value;
+		}
+
+		/** Whether one of its purposes is this role. */
+		public boolean does(Purpose.Role role)
+		{
+			for (Purpose p : purposes)
+			{
+				if (p.role == role)
+				{
+					return true;
+				}
+			}
+			return false;
 		}
 	}
 

@@ -106,9 +106,12 @@ public class DpsTest
 	public void autocastStavesCastTheBestStandardSpell()
 	{
 		// magic 60 + 4 = 64: Wind Wave (level 62, max 17) beats Fire Blast (16); 5-tick casts
-		Dps.Hit h = Dps.vs(Dps.Style.MAGIC, set("Staff of fire"), combat(60, 1, 0), ds.monster("Hill Giant"));
+		Dps.Hit h = Dps.vs(Dps.Style.MAGIC, set("Staff of fire"), combat(60, 1, 0), ds.monster("Abyssal demon"));
 		assertEquals(17, h.maxHit);
 		assertEquals(5, h.speed);
+		// a Hill Giant is 25% weak to earth: Earth Blast (15) + 25% (3) and 25% more accuracy beat Wind Wave
+		assertEquals("earth", ds.monster("Hill Giant").weakness());
+		assertEquals(18, Dps.vs(Dps.Style.MAGIC, set("Staff of fire"), combat(60, 1, 0), ds.monster("Hill Giant")).maxHit);
 		assertEquals(0, Dps.vs(Dps.Style.MAGIC, set("Abyssal whip"), combat(99, 1, 0), ds.monster("Hill Giant")).dps,
 			0);
 	}

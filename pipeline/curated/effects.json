@@ -1,5 +1,5 @@
 {
-  "_about": "Items whose value is not in their stats: set effects, task or target bonuses, teleports. Gear Advisor never calls such an item redundant unless the better item shares the tag. The charged tag works the other way: an item that uses up charges never makes a charge-free item redundant. Every pattern must match at least one item page.",
+  "_about": "Items whose value is not in their stats: set effects, task or target bonuses, protection a monster needs (protect:*), teleports. Gear Advisor never calls such an item redundant unless the better item shares the tag. The charged tag works the other way: an item that uses up charges never makes a charge-free item redundant. Every pattern must match at least one item page.",
   "tags": [
     {"tag": "slayer-task", "wiki": "Slayer helmet", "match": ["slayer helmet", "^Black mask"]},
     {"tag": "undead", "wiki": "Salve amulet", "match": ["^Salve amulet"]},
@@ -14,6 +14,15 @@
     {"tag": "target:leafy", "wiki": "Leaf-bladed sword", "match": ["^Leaf-bladed"]},
     {"tag": "target:vampyres", "wiki": "Vampyre", "match": ["^Blisterwood", "^Ivandis flail", "^Rod of ivandis"]},
     {"tag": "tank", "wiki": "Dinh's bulwark", "match": ["^Dinh's bulwark"]},
+    {"tag": "protect:dragonfire", "wiki": "Dragonfire", "match": ["^Anti-dragon shield", "^Dragonfire (shield|ward)", "^Ancient wyvern shield"]},
+    {"tag": "protect:wyvern", "wiki": "Skeletal Wyvern", "match": ["^Elemental shield", "^Mind shield", "^Dragonfire (shield|ward)", "^Ancient wyvern shield"]},
+    {"tag": "protect:gaze", "wiki": "Mirror shield", "match": ["^Mirror shield", "^V's shield"]},
+    {"tag": "protect:banshee", "wiki": "Earmuffs", "match": ["^Earmuffs", "slayer helmet"]},
+    {"tag": "protect:smell", "wiki": "Nose peg", "match": ["^Nose peg", "slayer helmet"]},
+    {"tag": "protect:wall-beast", "wiki": "Spiny helmet", "match": ["^Spiny helmet", "slayer helmet"]},
+    {"tag": "protect:killerwatt", "wiki": "Insulated boots", "match": ["^Insulated boots"]},
+    {"tag": "protect:heat", "wiki": "Boots of stone", "match": ["^Boots of (stone|Brimstone)", "^Granite boots"]},
+    {"tag": "protect:cave-horror", "wiki": "Witchwood icon", "match": ["^Witchwood icon"]},
     {"tag": "infernal", "wiki": "Infernal pickaxe", "match": ["^Infernal (pickaxe|axe|harpoon)"]},
     {"tag": "charged", "wiki": "Degradation", "match": [
       "^Crystal (pickaxe|axe|felling axe|harpoon|bow|halberd|shield|helm|body|legs)", "^Bow of Faerdhinen",

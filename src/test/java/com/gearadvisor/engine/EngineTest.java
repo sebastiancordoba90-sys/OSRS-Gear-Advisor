@@ -37,8 +37,9 @@ public class EngineTest
 		"Black d'hide body", "Karil's leathertop", "Magic shortbow", "Rune crossbow", "Amulet of glory",
 		"Amulet of fury", "Barrows gloves", "Dragon boots", "Climbing boots", "Slayer helmet", "Void knight top",
 		"Elite void top"};
+	// the Rune defender is outdone too, but it's untradeable: "get rid of" lists only what the GE takes
 	private static final Set<String> MID_REDUNDANT = Set.of("Obsidian cape", "Dragon scimitar", "Rune scimitar",
-		"Staff of fire", "Rune defender", "Black d'hide body", "Rune platebody", "Climbing boots");
+		"Staff of fire", "Black d'hide body", "Rune platebody", "Climbing boots");
 	private static final String[] SKILLER = {"Bronze pickaxe", "Rune pickaxe", "Dragon pickaxe", "Infernal pickaxe",
 		"Crystal pickaxe", "Prospector helmet", "Golden prospector helmet", "Bronze axe", "Dragon axe"};
 
@@ -75,7 +76,6 @@ public class EngineTest
 		Analysis a = analyse(AccountType.MAIN, levels(75), MID);
 		assertEquals(MID_REDUNDANT, names(a.redundant));
 		assertEquals("Abyssal whip is better for Melee (slash) · Weapon", find(a.redundant, "Rune scimitar").reason());
-		assertEquals(Disposal.DROP_OR_STORE, find(a.redundant, "Rune defender").disposal);   // untradeable
 		assertEquals(Disposal.SELL_GE, find(a.redundant, "Rune platebody").disposal);
 		assertEquals("mid", owned(a, "Abyssal whip").tier.tier);
 	}
@@ -108,7 +108,6 @@ public class EngineTest
 			Disposal tradeable = !mode.ironman() ? Disposal.SELL_GE : mode.group() ? Disposal.GIVE_TO_GROUP
 				: Disposal.ALCH_OR_SHOP;
 			assertEquals(mode.toString(), tradeable, find(a.redundant, "Rune scimitar").disposal);
-			assertEquals(mode.toString(), Disposal.DROP_OR_STORE, find(a.redundant, "Rune defender").disposal);
 		}
 	}
 
@@ -118,12 +117,12 @@ public class EngineTest
 		String[] bank = {"Bandos chestplate", "Torva platebody", "Dragon defender", "Avernic defender",
 			"Abyssal whip", "Abyssal tentacle"};
 		Analysis wearable = analyse(AccountType.MAIN, levels(85), bank);
-		assertEquals(Set.of("Bandos chestplate", "Dragon defender", "Abyssal whip"), names(wearable.redundant));
+		assertEquals(Set.of("Bandos chestplate", "Abyssal whip"), names(wearable.redundant));   // defender: untradeable
 
 		int[] lv = levels(85);
 		lv[Skills.index("Defence")] = 70;   // Torva needs 80 Defence; the Avernic defender needs 70
 		Analysis lowDefence = analyse(AccountType.MAIN, lv, bank);
-		assertEquals(Set.of("Dragon defender", "Abyssal whip"), names(lowDefence.redundant));
+		assertEquals(Set.of("Abyssal whip"), names(lowDefence.redundant));
 	}
 
 	@Test

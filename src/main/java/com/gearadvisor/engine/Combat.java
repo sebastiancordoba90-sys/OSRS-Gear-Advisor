@@ -24,6 +24,12 @@ public final class Combat
 	final boolean sharpEye;
 	final int magicAcc, magicDmg;                     // magicDmg in tenths of a percent (Augury 40 = +4%)
 	final String meleePrayer, rangedPrayer, magicPrayer;
+	/** On a slayer task: a black mask or slayer helmet counts. */
+	boolean onTask;
+	/** What the style fights with ({@link Focus.Weapon#ANY}: the best of each). */
+	Focus.Weapon weapon = Focus.Weapon.ANY;
+	/** Ancient Magicks open: Desert Treasure I done, or quests unknown. */
+	boolean ancients = true;
 
 	/**
 	 * Fixed boosted levels and prayer factors, as a calculator test case states them (e.g. 118 attack and strength with
@@ -53,6 +59,7 @@ public final class Combat
 		int def = p.level(Skills.index("Defence")), rng = p.level(Skills.index("Ranged"));
 		int mag = p.level(Skills.index("Magic")), pray = p.level(Skills.index("Prayer"));
 		int unlocks = p.unlocks;
+		ancients = p.questsDone == null || p.questsDone.contains("Desert Treasure I");
 
 		attack = att + att * 15 / 100 + 5;
 		strength = str + str * 15 / 100 + 5;

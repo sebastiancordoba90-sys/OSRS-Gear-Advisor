@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- Fight-aware advice (after the third in-client test):
+  - Ornamented copies are never suggested (*(or)*, *(o)*, *(g)*, *(t)*, recolours), nor damaged, broken or uncharged
+    ones.
+  - Arrows and bolts (and darts, knives, javelins, chinchompas) are separate ammo: one never makes the other redundant.
+    Bolts must fit the crossbow (the Hunters' sunlight crossbow fires sunlight antler bolts only).
+  - Hybrid armour counts for every style it helps: maxed Avernic treads and Barrows gloves no longer lose to climbing
+    boots or Shayzien gloves.
+  - Gear for a kind of fight is never on the sell list: an anti-dragon shield, a mirror shield, earmuffs, insulated
+    boots and the like are only replaced by gear that does the same job, and an item that's still your best for some
+    style against bosses, other monsters, demons, dragons, undead, kalphites or on a slayer task is kept, with why.
+  - Untradeables are never suggested to sell.
+  - Bosses come from the Wiki's Bosses category (170 of them: Vardorvis, the Maggot King and Doom of Mokhaiotl can now
+    be found); the search matches whole words (*the doom*).
+  - The Wiki's recommended equipment per monster (dataset `recs`, from each Strategies page) drives the upgrades when
+    you pick that monster: only its styles and slots, ranked by its tiers above what you own.
+  - DPS counts the salve amulet, black mask and slayer helmet on task, demon, dragon and kalphite weapons, elemental
+    weaknesses, Ancient Magicks and Arceuus spells (purging staff with demonbane), and a filter for what you fight with:
+    stab, slash, crush; bows, crossbows, thrown; powered staves, standard, Ancient or Arceuus spells.
+  - New filters: monster type and *On a slayer task*.
+  - Gear tab: only while the bank is open, most valuable first or by slot, filtered by kind; clicking an item scrolls
+    the bank to it.
+  - A slot keeps what you wear when an upgrade adds no DPS against the chosen monster (Oathplate legs no longer show an
+    empty slot).
+
 - Usable panel (after the second in-client test):
   - Item icons everywhere; a combat style shows your setup as the in-game equipment grid; upgrades are cards coloured
     by whether you can afford them, with the details a click away.

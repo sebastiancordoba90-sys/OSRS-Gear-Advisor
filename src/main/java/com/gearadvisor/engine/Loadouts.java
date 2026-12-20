@@ -38,6 +38,91 @@ final class Loadouts
 				owned.computeIfAbsent(s, k -> new ArrayList<>()).add(g);
 			}
 		}
+		owned.replaceAll((s, list) -> undominated(list));
+	}
+
+	/**
+	 * Drops gear another item in the slot beats or equals on every offensive bonus of this style, doing the same kind of
+	 * job ({@link #kin}): it can never be in the best set. Items with an effect tag (salve, slayer helmet, void, sets,
+	 * banes) are always kept.
+	 */
+	private List<GearItem> undominated(List<GearItem> list)
+	{
+		List<GearItem> out = new ArrayList<>(list.size());
+		for (int i = 0; i < list.size(); i++)
+		{
+			GearItem a = list.get(i);
+			boolean beaten = false;
+			for (int j = 0; j < list.size() && !beaten && a.tags.length == 0; j++)
+			{
+				GearItem b = list.get(j);
+				if (i != j && kin(b, a) && covers(b, a) && (!covers(a, b) || j < i))
+				{
+					beaten = true;
+				}
+			}
+			if (!beaten)
+			{
+				out.add(a);
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * Whether b can stand in for a wherever a goes: armour always; ammo of the same class and tier (so it fits the same
+	 * weapons); melee weapons of the same type, speed and hands. Ranged and magic weapons never (ammo fit and built-in
+	 * spells decide those), nor Osmumten's fang.
+	 */
+	private boolean kin(GearItem b, GearItem a)
+	{
+		Slot s = slotOf(a);
+		if (s == Slot.AMMO)
+		{
+			String n = a.name.toLowerCase(), m = b.name.toLowerCase();
+			return Engine.ammoClass(a).equals(Engine.ammoClass(b)) && Dps.arrowTier(n) == Dps.arrowTier(m)
+				&& Dps.boltTier(n) == Dps.boltTier(m);
+		}
+		if (s == Slot.WEAPON)
+		{
+			return style == Style.MELEE && a.slot == b.slot && a.speed == b.speed && a.style.equals(b.style)
+				&& !a.name.startsWith("Osmumten's fang") && !b.name.startsWith("Osmumten's fang") && b.tags.length == 0;
+		}
+		return true;
+	}
+
+	/**
+	 * Whether g (giving DPS d) should take the slot from now (giving current): more DPS, or the same DPS and better
+	 * stats for the style, or the same DPS into an empty slot. A max-hit step can make +2 strength worth nothing against
+	 * one monster; the slot still shows what you'd wear, not an empty space an upgrade seems to fill.
+	 */
+	private boolean better(double d, double current, GearItem g, GearItem now)
+	{
+		if (d > current + 1e-9)
+		{
+			return true;
+		}
+		if (d < current - 1e-9)
+		{
+			return false;
+		}
+		double sg = Roles.styleScore(g, style.key);
+		return now == null ? sg > 0 : sg > Roles.styleScore(now, style.key) + 1e-9;
+	}
+
+	/** Whether b's offensive bonuses for this style are all at least a's. */
+	private boolean covers(GearItem b, GearItem a)
+	{
+		switch (style)
+		{
+			case MELEE:
+				return b.atk[GearItem.STAB] >= a.atk[GearItem.STAB] && b.atk[GearItem.SLASH] >= a.atk[GearItem.SLASH]
+					&& b.atk[GearItem.CRUSH] >= a.atk[GearItem.CRUSH] && b.str >= a.str;
+			case RANGED:
+				return b.atk[GearItem.RANGED] >= a.atk[GearItem.RANGED] && b.rstr >= a.rstr;
+			default:
+				return b.atk[GearItem.MAGIC] >= a.atk[GearItem.MAGIC] && b.mdmg >= a.mdmg;
+		}
 	}
 
 	static Slot slotOf(GearItem g)
@@ -66,7 +151,35 @@ final class Loadouts
 						continue;
 					}
 					double d = dps(trial);
-					if (d > current + 1e-9)
+					if (better(d, current, g, set[s.ordinal()]))
+					{
+						set = trial;
+						current = d;
+					}
+				}
+			}
+		}
+		return set;
+	}
+
+	/** One pass over these slots from a starting set: each takes the owned item that raises DPS most. */
+	GearItem[] improve(GearItem[] start, java.util.Set<Slot> slots)
+	{
+		GearItem[] set = start.clone();
+		double current = dps(set);
+		for (Slot s : ORDER)
+		{
+			if (!slots.contains(s))
+			{
+				continue;
+			}
+			for (GearItem g : owned.getOrDefault(s, List.of()))
+			{
+				GearItem[] trial = with(set, g);
+				if (trial != null)
+				{
+					double d = dps(trial);
+					if (better(d, current, g, set[s.ordinal()]))
 					{
 						set = trial;
 						current = d;

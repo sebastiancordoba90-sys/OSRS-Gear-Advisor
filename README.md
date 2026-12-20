@@ -6,8 +6,10 @@ A RuneLite plugin that looks at the gear you own and tells you:
 - **what to upgrade next**, ranked for the biggest gain:
   - main accounts see the full trade chain and its cost ("sell X, sell Y, buy Z: net 4.2m");
   - ironmen see the fastest way to obtain it (drop, shop, craft, quest or minigame) and roughly how long it takes;
-- **what you no longer need**: when you own two items for the same job and one is plainly better, it suggests
-  selling, alching or dropping the weaker one.
+- **what you no longer need**: when you own two tradeable items for the same job and one is plainly better
+  everywhere, it suggests selling (or, for ironmen, alching) the weaker one. Untradeables are never on that list, and
+  neither is gear that's still your best for some kind of fight (an anti-dragon shield, a salve amulet, your best
+  ranged body).
 
 The plugin only reads your items, levels and quest progress. It never clicks or automates anything. By default it
 makes no network requests: prices come from RuneLite's own Wiki price feed.
@@ -19,13 +21,14 @@ Then open the Gear Advisor panel from the sidebar.
 
 | Tab | What it shows |
 |---|---|
-| **Upgrades** | **Gear for:** Combat or Skilling. **Combat:** choose bosses, monsters or both, or search for one by name (type *zul*, pick Zulrah), then a style. **All** shows your melee, ranged and magic setups with their DPS against it (the best one starred; *can't hit it* when a style can't), and the best next upgrade per style. **Melee**, **Ranged** or **Magic** shows that setup as the in-game equipment grid, with an arrow on slots that have an upgrade. Click a slot to see what you wear there, every step above it (so you can skip ahead), what each costs, whether your cash covers it, and what you can sell from that slot to pay for it (*Dismantle Neitiznot faceguard and sell the Helm of Neitiznot + Basilisk jaw +25.5m*). **Skilling:** pick a skill, then **General** or an activity (Motherlode Mine, Tempoross, Barbarian fishing, Wintertodt, …); an activity shows only the gear that matters there. Upgrades earned in game (points, minigames, untradeables) are listed after the ones you can buy. Ironmen see hours instead: *Kill Smoke devil ×512 (1/512 drop) ≈ 7.4 h*. |
-| **Sell** (*Clear out* for ironmen) | Gear outdone by better gear you own, most valuable first, why, what it brings in (GE after tax; untradeables that can be dismantled are, and their parts sold; else alch) and which bank tab it's in. **Find** picks it out in your bank; **Keep** takes it off the list for good. |
-| **Gear** | Everything you own as icons by slot, with a name filter. Hover for its place on the progression and its bank tab; click to find it in the bank. |
+| **Upgrades** | **Gear for:** Combat or Skilling. **Combat:** choose bosses, monsters or both, a type (demons, dragons, undead, kalphites), whether you're on a slayer task, or search for one monster by name (*zul*, *the doom*, *maggot*), then a style and, for one style, what you fight with (stab, slash or crush; bows, crossbows or thrown; powered staves, standard spells, Ancient Magicks or Arceuus). When the Wiki has recommended gear for the monster you picked, upgrades follow it: only the styles and slots its Strategies page lists, and in each slot only the items it ranks above what you own (*Wiki's best vs Vardorvis, +4.8% melee DPS*). **All** shows your melee, ranged and magic setups with their DPS against it (the best one starred; *can't hit it* when a style can't), and the best next upgrade per style. **Melee**, **Ranged** or **Magic** shows that setup as the in-game equipment grid, with an arrow on slots that have an upgrade. Click a slot to see what you wear there, every step above it (so you can skip ahead), what each costs, whether your cash covers it, and what you can sell from that slot to pay for it (tradeable gear only). Ornamented copies are never suggested. **Skilling:** pick a skill, then **General** or an activity (Motherlode Mine, Tempoross, Barbarian fishing, Wintertodt, …); an activity shows only the gear that matters there. Upgrades earned in game (points, minigames, untradeables) are listed after the ones you can buy. Ironmen see hours instead: *Kill Smoke devil ×512 (1/512 drop) ≈ 7.4 h*. |
+| **Sell** (*Clear out* for ironmen) | Tradeable gear outdone by better gear you own, most valuable first, why, what it brings in (GE after tax, or alch for ironmen) and which bank tab it's in. Gear that is outdone in general but still your best somewhere is listed as kept, with the reason. **Find** picks it out in your bank; **Keep** takes it off the list for good. |
+| **Gear** | Opens while the bank is open. Everything you own as icons, most valuable first (or by slot), filtered by name and by kind (melee, ranged, magic, skilling, other). Hover for its value, its place on the progression and its bank tab; click to scroll the bank to it. |
 
 **Finding items in the bank:** press **Find** (one item, or *Find them all* / *Find these in your bank* for a list).
-While the bank is open everything else is dimmed and those items get a yellow frame; a yellow bar at the top of the
-panel says which tabs they're in, with **Stop**.
+While the bank is open everything else is dimmed, those items get a yellow frame and the bank scrolls to the first
+one (as soon as you open the tab it's in); a yellow bar at the top of the panel says which tabs they're in, with
+**Stop**.
 
 ### Settings
 
@@ -43,8 +46,11 @@ panel says which tabs they're in, with **Stop**.
 - **DPS** uses the formulas of the OSRS Wiki DPS calculator, with your real levels, the best potion and the best prayer
   you've unlocked, averaged over six reference monsters (or, when you filter by target, over the bosses or the
   non-boss monsters the style can hit: no melee against Zulrah). It matches 22 cases from the calculator's own test suite
-  exactly. Special attacks, slayer helm and salve, set effects other than void, and target-specific weapons (dragon
-  hunter, demonbane, …) are not modelled yet: those items count by their stats.
+  exactly. It counts the salve amulet against undead, a black mask or slayer helmet on task, arclight, emberlight,
+  silverlight and darklight against demons, dragon hunter weapons against dragons and the keris against kalphites.
+  Magic picks the best spell your staff can autocast: standard spells (the element a monster is weak to gets its
+  bonus), Ancient Magicks (after Desert Treasure I, on staves that autocast them) or Arceuus grasps and demonbane
+  (doubled accuracy with the purging staff). Special attacks and set effects other than void are not modelled.
 - **Mains** pay in coins: the GE price, or a shop when that's cheaper. Parts and making it only when the item itself
   can't be bought; this is a progression plan, not a crafting margin. "Best value" is gain per million gp after what
   the replaced gear sells for, plus a million, so a tiny cheap gain doesn't outrank a real upgrade.

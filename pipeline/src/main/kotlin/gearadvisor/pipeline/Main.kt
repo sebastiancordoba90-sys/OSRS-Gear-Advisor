@@ -13,6 +13,7 @@ private const val USAGE = """Usage: gradlew -p pipeline run --args="build [--ref
   --summary  also write what changed (Markdown) to this file, for the Plugin Hub update PR"""
 
 /** Item pages whose infobox options include Dismantle. */
+const val BOSS_SEARCH = "incategory:Bosses"
 const val DISMANTLE_SEARCH = """insource:"Dismantle" insource:/options[0-9]* *= *[^|}]*Dismantle/"""
 
 private val GUIDES = mapOf(
@@ -95,9 +96,22 @@ fun main(args: Array<String>) {
 
     // 6. Monsters: the reference set for DPS, and every monster a kept drop source names (ironman time to kill)
     val table = loadMonsterTable(Path.of("pipeline/curated"))
-    val wanted = items.flatMap { it.src.orEmpty() }.filter { it.t == "drop" }.mapNotNull { it.from }.toSet() + table.all
-    val monsters = pickMonsters(wiki.bucket("infobox_monster", MONSTER_FIELDS), wanted, table)
-    step(t0, wiki, "monsters", "${monsters.size} monsters for ${wanted.size} names; focus sets " +
+    // every boss too, so the panel's search finds each one as a boss (Vardorvis, Doom of Mokhaiotl, ...)
+    val bosses = wiki.searchTitles(BOSS_SEARCH)
+    val wanted = items.flatMap { it.src.orEmpty() }.filter { it.t == "drop" }.mapNotNull { it.from }.toSet() + table.all +
+        bosses
+    val monsters = pickMonsters(wiki.bucket("infobox_monster", MONSTER_FIELDS), wanted, table, bosses)
+    // the item a table names: that exact name, else its page's working version (not damaged, broken or uncharged)
+    val worn = Regex("""\((damaged|broken|uncharged|inactive|empty|deadman)\)""", RegexOption.IGNORE_CASE)
+    val idOfPage = items.groupBy { it.page }.mapValues { (_, l) -> (l.firstOrNull { !worn.containsMatchIn(it.name) } ?: l.first()).id }
+    // A link straight to a damaged or uncharged copy still means the working item on the same page.
+    val idOfName = items.groupBy { it.name.lowercase() }.mapValues { (_, l) ->
+        l.first().let { if (worn.containsMatchIn(it.name)) idOfPage[it.page] ?: it.id else it.id } }
+    val recs = monsterRecs(wiki.bucket("recommended_equipment", listOf("page_name", "json")),
+        { n -> idOfName[n.lowercase()] ?: resolve(n)?.let { idOfPage[it] } }, monsters.map { it.name }.toSet())
+    println("         ${recs.size} recommended-equipment tables for ${recs.map { it.m }.distinct().size} monsters; " +
+        "${monsters.count { it.weak != null }} monsters with an elemental weakness")
+    step(t0, wiki, "monsters", "${monsters.size} monsters (${monsters.count { it.boss }} bosses) for ${wanted.size} names; focus sets " +
         table.focus.entries.joinToString { (f, l) -> "$f ${monsters.count { f in it.focus.orEmpty() }}/${l.size}" })
 
     val problems = curated.problems + check(items, allLadders, previousCount(out)) +
@@ -109,7 +123,7 @@ fun main(args: Array<String>) {
         exitProcess(1)
     }
     val before = if (Files.exists(out)) Files.readAllLines(out) else emptyList()
-    writeDataset(out, items, allLadders, monsters)
+    writeDataset(out, items, allLadders, monsters, recs)
     step(t0, wiki, "written", "$out (${Files.size(out) / 1024} KiB)")
     val diff = datasetDiff(before, Files.readAllLines(out)).summary()
     println("\nWhat changed:\n$diff")
@@ -171,7 +185,7 @@ private fun report(items: List<Item>, ladders: List<Ladder>) {
 }
 
 /** One item, ladder or monster so a Wiki change shows up as a readable diff in git. */
-fun writeDataset(out: Path, items: List<Item>, ladders: List<Ladder>, monsters: List<Monster>) {
+fun writeDataset(out: Path, items: List<Item>, ladders: List<Ladder>, monsters: List<Monster>, recs: List<Rec> = emptyList()) {
     val json = Json { encodeDefaults = false }
     Files.createDirectories(out.toAbsolutePath().parent)
     val tmp = out.resolveSibling(out.fileName.toString() + ".tmp")
@@ -183,6 +197,8 @@ fun writeDataset(out: Path, items: List<Item>, ladders: List<Ladder>, monsters: 
         ladders.forEachIndexed { i, l -> w.write(json.encodeToString(l)); w.write(if (i < ladders.size - 1) ",\n" else "\n") }
         w.write("],\"monsters\":[\n")
         monsters.forEachIndexed { i, m -> w.write(json.encodeToString(m)); w.write(if (i < monsters.size - 1) ",\n" else "\n") }
+        w.write("],\"recs\":[\n")
+        recs.forEachIndexed { i, r -> w.write(json.encodeToString(r)); w.write(if (i < recs.size - 1) ",\n" else "\n") }
         w.write("]}\n")
     }
     Files.move(tmp, out, java.nio.file.StandardCopyOption.REPLACE_EXISTING)

@@ -3,6 +3,7 @@ package com.gearadvisor.engine;
 import com.gearadvisor.data.GearItem;
 import com.gearadvisor.data.Monster;
 import com.gearadvisor.data.Slot;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,9 +16,11 @@ import java.util.Map;
  * Modelled: stances (best per monster), void sets (elite void adds 5% magic damage), ranged ammo compatibility, ranged
  * defence types, standard spells by magic level for autocasting staves, built-in spells of common powered staves
  * (Tumeken's shadow multiplies magic bonuses by 3), the Sanguinesti staff's +8 hits, Osmumten's fang (stab: hits
- * between 15% and 85% of the max, accuracy rolled twice). Not modelled: special attacks, slayer helm and salve (task or
- * undead only), demonbane, dragonbane and other target bonuses, set effects other than void, the twisted bow's
- * scaling, blowpipe darts, and powered staves not listed in {@link #builtIn}.
+ * between 15% and 85% of the max, accuracy rolled twice), and target bonuses ({@link #bonus}): the salve amulets
+ * against undead, else the black mask or slayer helmet on a slayer task; then demonbane (Arclight, Emberlight,
+ * Silverlight, Darklight), dragonbane (dragon hunter lance and crossbow) and the keris against kalphites. Not
+ * modelled: special attacks, set effects other than void, the twisted bow's scaling, blowpipe darts, and powered
+ * staves not listed in {@link #builtIn}.
  */
 final class Dps
 {
@@ -78,6 +81,21 @@ final class Dps
 	private static final int[][] SPELLS = {{1, 2}, {5, 4}, {9, 6}, {13, 8}, {17, 9}, {23, 10}, {29, 11}, {35, 12},
 		{41, 13}, {47, 14}, {53, 15}, {59, 16}, {62, 17}, {65, 18}, {70, 19}, {75, 20}, {81, 21}, {85, 22}, {90, 23},
 		{95, 24}};
+	/** The element of SPELLS[i] is ELEMENTS[i % 4]: each tier goes wind, water, earth, fire. */
+	private static final String[] ELEMENTS = {"air", "water", "earth", "fire"};
+	/** Ancient Magicks: magic level → best spell max hit (Rush, Burst, Blitz, Barrage). */
+	private static final int[][] ANCIENT = {{50, 13}, {52, 14}, {56, 15}, {58, 16}, {62, 17}, {64, 18}, {68, 21},
+		{70, 22}, {74, 23}, {76, 24}, {80, 25}, {82, 26}, {86, 27}, {88, 28}, {92, 29}, {94, 30}};
+	/** Arceuus: Ghostly, Skeletal, Undead Grasp (any target); Inferior, Superior, Dark Demonbane (demons only). */
+	private static final int[][] GRASP = {{35, 12}, {56, 17}, {79, 24}};
+	private static final int[][] DEMONBANE = {{44, 16}, {62, 23}, {82, 30}};
+	/** Staves that autocast Ancient Magicks, and Arceuus spells, as the Wiki's Autocast page lists them. */
+	private static final String[] ANCIENT_STAVES = {"ancient staff", "ancient sceptre", "smoke ancient sceptre",
+		"shadow ancient sceptre", "blood ancient sceptre", "ice ancient sceptre", "thammaron's sceptre (a)",
+		"accursed sceptre (a)", "ahrim's staff", "blue moon spear", "master wand", "dragon hunter wand", "kodai wand",
+		"nightmare staff", "eldritch nightmare staff", "volatile nightmare staff"};
+	private static final String[] ARCEUUS_STAVES = {"skull sceptre", "slayer's staff", "ahrim's staff",
+		"blue moon spear", "staff of the dead", "toxic staff of the dead", "purging staff", "master wand", "kodai wand"};
 
 	private Dps()
 	{
@@ -108,11 +126,28 @@ final class Dps
 	{
 		final int[] atk = new int[5];
 		int str, rstr, mdmgTenths;
-		GearItem weapon;
+		GearItem weapon, head, neck;
+		private String[] lower;   // weapon, head, neck names in lower case: made once, when a target bonus needs them
+
+		String[] lower()
+		{
+			if (lower == null)
+			{
+				lower = new String[]{low(weapon), low(head), low(neck)};
+			}
+			return lower;
+		}
+
+		private static String low(GearItem g)
+		{
+			return g == null ? "" : g.name.toLowerCase();
+		}
 
 		Totals(GearItem[] set, Style style)
 		{
 			weapon = set[Slot.WEAPON.ordinal()];
+			head = set[Slot.HEAD.ordinal()];
+			neck = set[Slot.NECK.ordinal()];
 			for (GearItem g : set)
 			{
 				if (g == null || (g.slot == Slot.AMMO && style == Style.RANGED && !firesAmmo(weapon, g)))
@@ -201,10 +236,12 @@ final class Dps
 			stances = new int[][]{{type, ACCURATE}, {type, AGGRESSIVE}};
 		}
 		boolean fang = w != null && w.name.startsWith("Osmumten's fang");
+		int only = c.weapon == Focus.Weapon.STAB ? GearItem.STAB : c.weapon == Focus.Weapon.SLASH ? GearItem.SLASH
+			: c.weapon == Focus.Weapon.CRUSH ? GearItem.CRUSH : -1;
 		Hit best = Hit.NONE;
 		for (int[] s : stances)
 		{
-			if (stance != BEST && s[1] != stance)
+			if ((stance != BEST && s[1] != stance) || (only >= 0 && s[0] != only))
 			{
 				continue;
 			}
@@ -218,6 +255,9 @@ final class Dps
 			long atkRoll = (long) a * (t.atk[s[0]] + 64);
 			long defRoll = (long) (m.defenceLevel + 9) * (m.def[s[0]] + 64);
 			int max = (st * (t.str + 64) + 320) / 640;
+			double[] b = bonus(Style.MELEE, t, c, m);
+			atkRoll = (long) (atkRoll * b[0]);
+			max = (int) (max * b[1]);
 			Hit h;
 			if (fang && s[0] == GearItem.STAB)
 			{   // hits land between 15% and 85% of the max (uniform), and accuracy is rolled twice (outside ToA)
@@ -274,6 +314,12 @@ final class Dps
 		}
 		int defType = w.style.equals("Thrown") ? Monster.LIGHT : w.style.equals("Bow") ? Monster.STANDARD
 			: Monster.HEAVY;
+		if ((c.weapon == Focus.Weapon.THROWN && defType != Monster.LIGHT)
+			|| (c.weapon == Focus.Weapon.BOWS && defType != Monster.STANDARD)
+			|| (c.weapon == Focus.Weapon.CROSSBOWS && defType != Monster.HEAVY))
+		{
+			return Hit.NONE;
+		}
 		long defRoll = (long) (m.defenceLevel + 9) * (m.def[defType] + 64);
 		Hit best = Hit.NONE;
 		for (boolean accurate : new boolean[]{true, false})   // accurate, then rapid (one tick faster)
@@ -291,6 +337,9 @@ final class Dps
 			}
 			long atkRoll = (long) a * (t.atk[GearItem.RANGED] + 64);
 			int max = (st * (t.rstr + 64) + 320) / 640;
+			double[] b = bonus(Style.RANGED, t, c, m);
+			atkRoll = (long) (atkRoll * b[0]);
+			max = (int) (max * b[1]);
 			int speed = Math.max(1, w.speed - (accurate ? 0 : 1));
 			Hit h = new Hit(max, speed, atkRoll, defRoll, accuracy(atkRoll, defRoll), 0);
 			if (h.dps > best.dps)
@@ -317,9 +366,89 @@ final class Dps
 		}
 		if (weapon.style.equals("Crossbow"))
 		{
-			return w.contains("ballista") ? a.contains("javelin") : a.contains("bolt");
+			if (w.contains("ballista"))
+			{
+				return a.contains("javelin");
+			}
+			if (w.startsWith("karil's crossbow"))
+			{
+				return a.startsWith("bolt rack");
+			}
+			if (w.startsWith("hunters' sunlight crossbow"))
+			{
+				return a.contains("antler bolts");
+			}
+			if (w.startsWith("hunters' crossbow"))
+			{
+				return a.contains("kebbit bolts");
+			}
+			if (a.contains("ascension") || w.contains("ascension"))
+			{
+				return a.contains("ascension") && w.contains("ascension");
+			}
+			if (w.startsWith("dorgeshuun crossbow"))
+			{
+				return a.startsWith("bone bolts");
+			}
+			if (!a.contains("bolt") || a.startsWith("bolt rack") || a.contains("antler bolts") || a.contains("kebbit bolts")
+				|| a.startsWith("bone bolts"))
+			{
+				return false;   // those only fit their own crossbows
+			}
+			return boltTier(a) <= crossbowTier(w);
 		}
 		return false;
+	}
+
+	private static final String[] BOLT_METALS = {"bronze", "blurite", "iron", "steel", "mithril", "adamant", "rune",
+		"dragon"};
+	/** Gem-tipped bolts by the metal they're made on: opal bronze … onyx and dragonstone rune. */
+	private static final String[][] BOLT_GEMS = {{"opal", "bronze"}, {"jade", "blurite"}, {"pearl", "iron"},
+		{"topaz", "steel"}, {"sapphire", "mithril"}, {"emerald", "mithril"}, {"ruby", "adamant"}, {"diamond", "adamant"},
+		{"dragonstone", "rune"}, {"onyx", "rune"}, {"amethyst", "rune"}};
+
+	/** A bolt's metal tier (bronze 0 … dragon 7): its metal, else its gem's; broad and unknown bolts count as rune. */
+	static int boltTier(String bolt)
+	{
+		if (bolt.contains("dragon bolts") || bolt.contains("dragon bolt"))
+		{
+			return 7;
+		}
+		for (int i = BOLT_METALS.length - 1; i >= 0; i--)
+		{
+			if (bolt.startsWith(BOLT_METALS[i]) || bolt.startsWith(BOLT_METALS[i].equals("rune") ? "runite" : "-"))
+			{
+				return i;
+			}
+		}
+		for (String[] g : BOLT_GEMS)
+		{
+			if (bolt.startsWith(g[0]))
+			{
+				return java.util.Arrays.asList(BOLT_METALS).indexOf(g[1]);
+			}
+		}
+		return 6;
+	}
+
+	/** The best bolt tier a crossbow fires: its metal; dragon, armadyl, zaryte and dragon hunter crossbows all. */
+	static int crossbowTier(String crossbow)
+	{
+		for (String top : new String[]{"dragon", "armadyl", "zaryte"})
+		{
+			if (crossbow.startsWith(top))
+			{
+				return 7;
+			}
+		}
+		for (int i = BOLT_METALS.length - 2; i >= 0; i--)
+		{
+			if (crossbow.startsWith(BOLT_METALS[i]) || (i == 6 && crossbow.startsWith("runite")))
+			{
+				return i;
+			}
+		}
+		return 0;   // the plain crossbow and phoenix crossbow fire bronze bolts
 	}
 
 	private static final String[] ARROW_TIERS = {"bronze", "iron", "steel", "mithril", "adamant", "rune", "amethyst",
@@ -366,40 +495,106 @@ final class Dps
 		{
 			return Hit.NONE;
 		}
-		int base;
-		int speed;
 		boolean powered = w.style.equals("Powered Staff") || w.style.equals("Powered Book");
-		int matk = t.atk[GearItem.MAGIC];
-		int dmg = t.mdmgTenths;
+		boolean staff = w.style.equals("Staff") || w.style.equals("Bladed Staff");
+		Focus.Weapon only = c.weapon.view == Focus.View.MAGIC ? c.weapon : Focus.Weapon.ANY;
+		String n = w.name.toLowerCase();
+		double[] b = bonus(Style.MAGIC, t, c, m);   // the same for every spell: worked out once
+		boolean sang = n.contains("sanguinesti staff");
 		if (powered)
 		{
-			base = builtIn(w.name, c.magic);
-			if (base <= 0)
+			if (only != Focus.Weapon.ANY && only != Focus.Weapon.POWERED)
 			{
 				return Hit.NONE;
 			}
-			speed = Math.max(1, w.speed);
-			if (w.name.equals("Tumeken's shadow"))
-			{
-				matk *= 3;
-				dmg = Math.min(1000, dmg * 3);
-			}
+			int base = builtIn(w.name, c.magic);
+			return base <= 0 ? Hit.NONE : cast(t, voidMagic, elite, c, m, b, sang, base, Math.max(1, w.speed), true, 1, 0);
 		}
-		else if (w.style.equals("Staff") || w.style.equals("Bladed Staff"))
+		if (!staff || only == Focus.Weapon.POWERED)
 		{
-			base = 0;
-			for (int[] s : SPELLS)
-			{
-				if (c.magic >= s[0])
+			return Hit.NONE;   // no autocasting weapon, or not the one asked for
+		}
+		Hit best = Hit.NONE;
+		if (only == Focus.Weapon.ANY || only == Focus.Weapon.STANDARD)
+		{
+			best = better(best, cast(t, voidMagic, elite, c, m, b, sang, top(SPELLS, c.magic), 5, false, 1, 0));
+			int element = Arrays.asList(ELEMENTS).indexOf(m.weakness());
+			if (element >= 0)
+			{   // the best spell of the element it's weak to: that much more accuracy and max hit
+				int base = 0;
+				for (int i = element; i < SPELLS.length; i += ELEMENTS.length)
 				{
-					base = s[1];
+					if (c.magic >= SPELLS[i][0])
+					{
+						base = SPELLS[i][1];
+					}
 				}
+				int pct = m.weaknessPercent();
+				best = better(best, cast(t, voidMagic, elite, c, m, b, sang, base, 5, false, 1 + pct / 100.0, base * pct / 100));
 			}
-			speed = 5;
 		}
-		else
+		if ((only == Focus.Weapon.ANY || only == Focus.Weapon.ANCIENT) && c.ancients && named(n, ANCIENT_STAVES))
 		{
-			return Hit.NONE;   // no autocasting weapon
+			best = better(best, cast(t, voidMagic, elite, c, m, b, sang, top(ANCIENT, c.magic), 5, false, 1, 0));
+		}
+		if ((only == Focus.Weapon.ANY || only == Focus.Weapon.ARCEUUS) && named(n, ARCEUUS_STAVES))
+		{
+			best = better(best, cast(t, voidMagic, elite, c, m, b, sang, top(GRASP, c.magic), 5, false, 1, 0));
+			if (m.is("demon"))
+			{   // demonbane: +20% accuracy, doubled by the purging staff
+				best = better(best, cast(t, voidMagic, elite, c, m, b, sang, top(DEMONBANE, c.magic), 5, false,
+					n.startsWith("purging staff") ? 1.4 : 1.2, 0));
+			}
+		}
+		return best;
+	}
+
+	/** The best max hit a spell table gives at this magic level; 0 below its first spell. */
+	private static int top(int[][] table, int magic)
+	{
+		int base = 0;
+		for (int[] s : table)
+		{
+			if (magic >= s[0])
+			{
+				base = s[1];
+			}
+		}
+		return base;
+	}
+
+	private static boolean named(String lowerName, String[] prefixes)
+	{
+		for (String p : prefixes)
+		{
+			if (lowerName.startsWith(p))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static Hit better(Hit a, Hit b)
+	{
+		return b.dps > a.dps ? b : a;
+	}
+
+	/** One spell: base max hit, its speed, and a spell's own accuracy factor and flat extra max hit. */
+	private static Hit cast(Totals t, boolean voidMagic, boolean elite, Combat c, Monster m, double[] b, boolean sang,
+		int base, int speed, boolean powered, double spellAcc, int extra)
+	{
+		if (base <= 0)
+		{
+			return Hit.NONE;
+		}
+		GearItem w = t.weapon;
+		int matk = t.atk[GearItem.MAGIC];
+		int dmg = t.mdmgTenths;
+		if (powered && w.name.equals("Tumeken's shadow"))
+		{
+			matk *= 3;
+			dmg = Math.min(1000, dmg * 3);
 		}
 		int a = c.magic * c.magicAcc / 100 + 9 + (powered ? 2 : 0);   // powered staves fight on accurate (+2)
 		if (voidMagic)
@@ -410,10 +605,11 @@ final class Dps
 				dmg += 50;   // elite void: +5% magic damage, after Tumeken's shadow triples the rest
 			}
 		}
-		long atkRoll = (long) a * (matk + 64);
+		long atkRoll = (long) ((long) a * (matk + 64) * spellAcc);
 		long defRoll = (long) (m.magicLevel + 9) * (m.def[Monster.MAGIC] + 64);
-		int max = base + base * (dmg + c.magicDmg) / 1000;
-		boolean sang = w.name.toLowerCase().contains("sanguinesti staff");
+		int max = base + extra + (base + extra) * (dmg + c.magicDmg) / 1000;
+		atkRoll = (long) (atkRoll * b[0]);
+		max = (int) (max * b[1]);
 		return new Hit(max, speed, atkRoll, defRoll, accuracy(atkRoll, defRoll), sang ? 0.2 * 8 : 0);
 	}
 
@@ -467,6 +663,80 @@ final class Dps
 			return n.contains("perfected") ? 39 : n.contains("attuned") ? 31 : n.contains("basic") ? 23 : 0;
 		}
 		return 0;
+	}
+
+	// ---- target bonuses --------------------------------------------------------------------------------------------
+
+	private static final double[] NO_BONUS = {1, 1};
+
+	/**
+	 * {attack roll factor, max hit factor} against this monster. A salve amulet against undead (melee 7/6, the (e) 6/5;
+	 * the (i) also ranged 7/6 and magic 1.15, the (ei) 6/5 and 1.2) wins over a black mask or slayer helmet on task
+	 * (melee 7/6; the imbued ones also ranged and magic 1.15); they never stack. Then the weapon's own bonus.
+	 */
+	static double[] bonus(Style style, Totals t, Combat c, Monster m)
+	{
+		boolean undead = m.is("undead"), demon = m.is("demon"), dragon = m.is("dragon"), kalphite = m.is("kalphite");
+		if (!undead && !demon && !dragon && !kalphite && !c.onTask)
+		{
+			return NO_BONUS;   // the usual case, and a hot path: no names to look at
+		}
+		double acc = 1, dmg = 1;
+		String[] low = t.lower();
+		String neck = low[2], head = low[1];
+		boolean salve = undead && neck.startsWith("salve amulet");
+		if (salve)
+		{
+			boolean imbued = neck.contains("(i)") || neck.contains("(ei)");
+			boolean enchanted = neck.contains("(e)") || neck.contains("(ei)");
+			double f = style == Style.MELEE ? (enchanted ? 1.2 : 7 / 6.0)
+				: !imbued ? 1 : style == Style.RANGED ? (enchanted ? 1.2 : 7 / 6.0) : (enchanted ? 1.2 : 1.15);
+			acc *= f;
+			dmg *= f;
+		}
+		else if (c.onTask && (head.contains("slayer helmet") || head.startsWith("black mask")))
+		{
+			boolean imbued = head.contains("(i)");
+			double f = style == Style.MELEE ? 7 / 6.0 : imbued ? 1.15 : 1;
+			acc *= f;
+			dmg *= f;
+		}
+		String w = low[0];
+		if (demon)
+		{
+			if (style == Style.MELEE && (w.startsWith("arclight") && !w.contains("inactive") || w.startsWith("emberlight")))
+			{
+				acc *= 1.7;
+				dmg *= 1.7;
+			}
+			else if (style == Style.MELEE && (w.startsWith("silverlight") || w.startsWith("darklight")))
+			{
+				dmg *= 1.6;
+			}
+		}
+		if (dragon)
+		{
+			if (style == Style.MELEE && w.startsWith("dragon hunter lance"))
+			{
+				acc *= 1.2;
+				dmg *= 1.2;
+			}
+			else if (style == Style.RANGED && w.startsWith("dragon hunter crossbow"))
+			{
+				acc *= 1.3;
+				dmg *= 1.25;
+			}
+			else if (style == Style.MAGIC && w.startsWith("dragon hunter wand"))
+			{
+				acc *= 1.75;
+				dmg *= 1.4;
+			}
+		}
+		if (style == Style.MELEE && kalphite && w.startsWith("keris"))
+		{
+			dmg *= 4 / 3.0;
+		}
+		return acc == 1 && dmg == 1 ? NO_BONUS : new double[]{acc, dmg};
 	}
 
 	// ---- shared ----------------------------------------------------------------------------------------------------

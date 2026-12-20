@@ -149,4 +149,22 @@ public interface GearAdvisorConfig extends Config
 	{
 		return "";
 	}
+
+	@ConfigItem(keyName = "focusType", name = "", description = "", hidden = true)
+	default String focusType()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = "focusTask", name = "", description = "", hidden = true)
+	default boolean focusTask()
+	{
+		return false;
+	}
+
+	@ConfigItem(keyName = "focusWeapon", name = "", description = "", hidden = true)
+	default String focusWeapon()
+	{
+		return "";
+	}
 }

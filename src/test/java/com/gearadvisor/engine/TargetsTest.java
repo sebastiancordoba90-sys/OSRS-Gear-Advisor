@@ -1,0 +1,299 @@
+package com.gearadvisor.engine;
+
+import com.gearadvisor.data.Dataset;
+import com.gearadvisor.data.GearItem;
+import com.gearadvisor.data.Monster;
+import com.gearadvisor.data.Rec;
+import com.gearadvisor.data.Skills;
+import com.gearadvisor.data.Slot;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+import org.junit.BeforeClass;
+import org.junit.Test;
+
+/**
+ * What the advice must get right about a fight: ornamented copies, ammo that fits, hybrid armour, gear for a type of
+ * monster, spellbooks, the Wiki's bosses and its recommended gear per monster.
+ */
+public class TargetsTest
+{
+	private static Dataset ds;
+	private static Engine engine;
+
+	@BeforeClass
+	public static void load() throws IOException
+	{
+		ds = Dataset.loadBundled();
+		engine = new Engine(ds);
+	}
+
+	@Test
+	public void ornamentedCopiesAreNeverSuggested()
+	{
+		for (String n : new String[]{"Dragon scimitar (or)", "Trident of the Seas (o)", "Trident of the Seas (full) (o)"})
+		{
+			assertTrue(n, engine.cosmetic(byName(n)));
+		}
+		for (int i = 0; i < ds.size(); i++)
+		{   // the copy named like the plain ward but on the (or) page
+			GearItem g = ds.at(i);
+			if (g.page().equals("Malediction ward (or)"))
+			{
+				assertTrue(g + " on " + g.page(), engine.cosmetic(g));
+			}
+		}
+		assertFalse(engine.cosmetic(item("Dragon scimitar")));
+		assertFalse(engine.cosmetic(item("Malediction ward")));
+		Analysis a = analyse(focus(Focus.View.OVERALL, null), "Rune scimitar", "Mystic fire staff");
+		for (List<Analysis.Track> tracks : a.tracks.values())
+		{
+			for (Analysis.Track t : tracks)
+			{
+				for (Upgrade u : t.rungs)
+				{
+					assertFalse("suggested " + u.target, engine.cosmetic(u.target));
+				}
+			}
+		}
+	}
+
+	@Test
+	public void arrowsAndBoltsAreDifferentAmmoAndBoltsMustFitTheCrossbow()
+	{
+		assertEquals("arrow", Engine.ammoClass(item("Rune arrow")));
+		assertEquals("bolt", Engine.ammoClass(item("Runite bolts")));
+		Analysis a = analyse(focus(Focus.View.OVERALL, null), "Magic shortbow", "Rune arrow", "Rune crossbow",
+			"Runite bolts");
+		assertTrue("arrows aren't outdone by bolts: " + a.redundant,
+			a.redundant.stream().noneMatch(s -> s.item.name.equals("Rune arrow")));
+		GearItem sunlight = item("Hunters' sunlight crossbow");
+		assertTrue(Dps.firesAmmo(sunlight, item("Sunlight antler bolts")));
+		assertFalse(Dps.firesAmmo(sunlight, item("Amethyst broad bolts")));
+	}
+
+	@Test
+	public void hybridArmourCountsForEveryStyleItHelps()
+	{
+		for (String n : new String[]{"Avernic treads (max)", "Barrows gloves"})
+		{
+			List<Purpose.Role> roles = new ArrayList<>();
+			Roles.of(item(n)).forEach(p -> roles.add(p.role));
+			assertTrue(n + " " + roles, roles.containsAll(Arrays.asList(Purpose.Role.MELEE, Purpose.Role.RANGED,
+				Purpose.Role.MAGIC)));
+		}
+		Analysis a = analyse(focus(Focus.View.OVERALL, null), "Avernic treads (max)", "Barrows gloves", "Abyssal whip",
+			"Magic shortbow", "Rune arrow", "Mystic fire staff");
+		for (List<Analysis.Track> tracks : a.tracks.values())
+		{
+			for (Analysis.Track t : tracks)
+			{
+				for (Upgrade u : t.rungs)
+				{
+					assertFalse(t.group + ": " + u.target, u.target.name.equals("Climbing boots")
+						|| u.target.name.startsWith("Shayzien gloves"));
+				}
+			}
+		}
+	}
+
+	@Test
+	public void gearForATypeOfMonsterCountsAgainstIt()
+	{
+		Combat c = combat();
+		Monster ankou = ds.monster("Ankou"), demon = ds.monster("Greater demon");
+		assertTrue(ankou.is("undead"));
+		double plain = Dps.vs(Dps.Style.MELEE, set("Abyssal whip", "Amulet of fury"), c, ankou).dps;
+		double salve = Dps.vs(Dps.Style.MELEE, set("Abyssal whip", "Salve amulet(ei)"), c, ankou).dps;
+		assertTrue("salve vs undead: " + salve + " > " + plain, salve > plain);
+		assertArrayEquals("arclight vs a demon", new double[]{1.7, 1.7},
+			Dps.bonus(Dps.Style.MELEE, new Dps.Totals(set("Arclight"), Dps.Style.MELEE), c, demon), 1e-9);
+		assertArrayEquals("nothing for the whip", new double[]{1, 1},
+			Dps.bonus(Dps.Style.MELEE, new Dps.Totals(set("Abyssal whip"), Dps.Style.MELEE), c, demon), 1e-9);
+		// a dragonfire shield stands in for an anti-dragon shield; nothing else does
+		Analysis a = analyse(focus(Focus.View.OVERALL, null), "Anti-dragon shield", "Dragon defender", "Abyssal whip");
+		assertTrue(a.redundant.stream().noneMatch(s -> s.item.name.equals("Anti-dragon shield")));
+	}
+
+	@Test
+	public void spellbooksAndElementalWeakness()
+	{
+		Combat c = combat();
+		Monster doom = ds.monster("Doom of Mokhaiotl");
+		assertTrue(doom.is("demon"));
+		double purging = Dps.vs(Dps.Style.MAGIC, set("Purging staff"), c, doom).dps;
+		double trident = Dps.vs(Dps.Style.MAGIC, set("Trident of the Seas"), c, doom).dps;
+		assertTrue("demonbane with the purging staff beats the trident: " + purging + " vs " + trident, purging > trident);
+		c.weapon = Focus.Weapon.POWERED;
+		assertEquals(0, Dps.vs(Dps.Style.MAGIC, set("Purging staff"), c, doom).dps, 0);
+		c.weapon = Focus.Weapon.STANDARD;
+		assertEquals(0, Dps.vs(Dps.Style.MAGIC, set("Trident of the Seas"), c, doom).dps, 0);
+		c.weapon = Focus.Weapon.ANCIENT;
+		assertTrue(Dps.vs(Dps.Style.MAGIC, set("Kodai wand"), c, doom).dps > 0);
+		assertEquals("Staff of fire has no Ancient Magicks", 0,
+			Dps.vs(Dps.Style.MAGIC, set("Staff of fire"), c, doom).dps, 0);
+		c.weapon = Focus.Weapon.STAB;   // a melee filter leaves magic alone
+		assertTrue(Dps.vs(Dps.Style.MAGIC, set("Staff of fire"), c, doom).dps > 0);
+		Focus f = Focus.parse("MAGIC", "BOSSES", "Doom of Mokhaiotl", null, false, "ARCEUUS", null, null);
+		assertEquals(Focus.Weapon.ARCEUUS, f.weapon);
+		assertEquals("a weapon is one style's", Focus.Weapon.ANY,
+			Focus.parse("MELEE", null, null, null, false, "ARCEUUS", null, null).weapon);
+	}
+
+	@Test
+	public void theWikisBossesCanBeFound()
+	{
+		List<String> bosses = ds.monsterNames(true);
+		for (String b : new String[]{"Vardorvis", "Maggot King", "Doom of Mokhaiotl"})
+		{
+			assertTrue(b, bosses.contains(b));
+		}
+		assertEquals("fire", ds.monster("Vardorvis").weakness());
+		assertEquals(35, ds.monster("Vardorvis").weaknessPercent());
+	}
+
+	@Test
+	public void aSearchedMonsterIsRankedByTheWikisRecommendedGear()
+	{
+		Monster doom = ds.monster("Doom of Mokhaiotl");
+		assertFalse(doom.recs().isEmpty());
+		Rec ranged = doom.recs().get(0);
+		assertEquals("ranged", ranged.style);
+		assertTrue(ranged.covers(Slot.WEAPON));
+		for (Monster m : Arrays.asList(doom, ds.monster("Vardorvis")))
+		{
+			for (Rec r : m.recs())
+			{
+				for (Slot s : Slot.values())
+				{
+					for (int[] tier : r.tiers(s))
+					{
+						for (int id : tier)
+						{
+							GearItem g = ds.get(id);
+							assertNotNull(m + " " + s + " " + id, g);
+							assertFalse(m + " " + r + " names a worn copy: " + g,
+								g.name.matches("(?i).*\\((damaged|broken|uncharged|inactive)\\).*"));
+						}
+					}
+				}
+			}
+		}
+		Analysis a = analyse(focus(Focus.View.OVERALL, "Doom of Mokhaiotl"), "Noxious halberd", "Armadyl crossbow",
+			"Ruby bolts (e)", "Purging staff", "Oathplate legs");
+		assertTrue("the Wiki fights Doom with ranged, not magic", a.tracks.get("Magic").isEmpty());
+		assertFalse(a.tracks.get("Ranged").isEmpty());
+		for (Analysis.Track t : a.tracks.get("Ranged"))
+		{
+			for (Upgrade u : t.rungs)
+			{
+				assertTrue(u.gainLabel, u.gainLabel.contains("vs Doom of Mokhaiotl"));
+			}
+		}
+		assertTrue(a.wikiTables().contains("Ranged"));
+		// the halberd is in the melee punish table's top tier: nothing to suggest there
+		assertTrue(a.tracks.get("Melee").isEmpty());
+	}
+
+	@Test
+	public void theSlotKeepsWhatYouWearWhenAnUpgradeAddsNoDps()
+	{
+		Analysis a = analyse(focus(Focus.View.OVERALL, "Maggot King"), "Oathplate legs", "Abyssal whip");
+		Analysis.Setup melee = a.setups.get(0);
+		assertTrue(melee.items.toString(), melee.items.stream().anyMatch(g -> g.name.equals("Oathplate legs")));
+	}
+
+	// ---- helpers ---------------------------------------------------------------------------------------------------
+
+	private static Focus focus(Focus.View v, String monster)
+	{
+		return new Focus(v, Focus.Target.ANY, monster, null, null);
+	}
+
+	private static Analysis analyse(Focus f, String... bank)
+	{
+		int[] ids = new int[bank.length], q = new int[bank.length];
+		for (int i = 0; i < bank.length; i++)
+		{
+			ids[i] = item(bank[i]).id;
+			q[i] = bank[i].contains("arrow") || bank[i].contains("bolts") ? 1000 : 1;
+		}
+		return engine.analyse(new PlayerState(AccountType.MAIN, levels(), Combat.PIETY | Combat.RIGOUR | Combat.AUGURY),
+			ids, q, Collections.emptySet(), prices(), Limits.NONE, f);
+	}
+
+	/** Every tradeable at twice its alch value. */
+	private static Prices prices()
+	{
+		List<Integer> l = new ArrayList<>();
+		for (int i = 0; i < ds.size(); i++)
+		{
+			if (ds.at(i).tradeable)
+			{
+				l.add(i);
+			}
+		}
+		int[] ids = new int[l.size()], gp = new int[l.size()];
+		for (int k = 0; k < ids.length; k++)
+		{
+			ids[k] = ds.at(l.get(k)).id;
+			gp[k] = Math.max(1, ds.at(l.get(k)).alch * 2);
+		}
+		return Prices.of(ids, gp, gp);
+	}
+
+	private static int[] levels()
+	{
+		int[] lv = new int[Skills.NAMES.length];
+		Arrays.fill(lv, 99);
+		return lv;
+	}
+
+	private static Combat combat()
+	{
+		return new Combat(new PlayerState(AccountType.MAIN, levels(), Combat.PIETY | Combat.RIGOUR | Combat.AUGURY));
+	}
+
+	/** The item on its own Wiki page by that name. */
+	private static GearItem item(String name)
+	{
+		for (int i = 0; i < ds.size(); i++)
+		{
+			if (ds.at(i).name.equals(name) && ds.at(i).page().equals(name))
+			{
+				return ds.at(i);
+			}
+		}
+		return byName(name);
+	}
+
+	private static GearItem byName(String name)
+	{
+		for (int i = 0; i < ds.size(); i++)
+		{
+			if (ds.at(i).name.equals(name))
+			{
+				return ds.at(i);
+			}
+		}
+		throw new AssertionError("no item " + name);
+	}
+
+	private static GearItem[] set(String... names)
+	{
+		GearItem[] s = new GearItem[Slot.values().length];
+		for (String n : names)
+		{
+			GearItem g = item(n);
+			s[(g.slot == Slot.TWO_HANDED ? Slot.WEAPON : g.slot).ordinal()] = g;
+		}
+		return s;
+	}
+}

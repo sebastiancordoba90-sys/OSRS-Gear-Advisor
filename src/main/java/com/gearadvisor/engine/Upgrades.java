@@ -4,6 +4,7 @@ import com.gearadvisor.data.Dataset;
 import com.gearadvisor.data.GearItem;
 import com.gearadvisor.data.Ladder;
 import com.gearadvisor.data.Monster;
+import com.gearadvisor.data.Rec;
 import com.gearadvisor.data.Skills;
 import com.gearadvisor.data.Slot;
 import com.gearadvisor.data.Source;
@@ -34,6 +35,8 @@ import java.util.TreeMap;
  * <ul>
  * <li><b>Combat gain</b>: average DPS with the item in your best owned set for the style, against the monsters your
  * focus picks: one monster you searched for, else bosses, other monsters, or both (the general reference set).</li>
+ * <li><b>A searched monster with Wiki tables</b>: only the styles and slots its Strategies page recommends, and in
+ * each slot only the items it lists above the best one you own, ranked by its tiers.</li>
  * <li><b>Main cost</b>: the GE price when it can be bought, or a coin shop when that's cheaper; parts and making it only
  * when the item itself can't be bought.</li>
  * <li><b>Selling for a slot</b>: the items the upgrade replaces, and ones already unused in that slot (GE after tax;
@@ -53,6 +56,7 @@ final class Upgrades
 	private static final double TIER_WORTH = 0.05; // a tool tier, compared with combat gains in the Overall ranking
 	private static final int UNKNOWN_SHOWN = 2;    // upgrades with no known cost kept per group, after the ranked ones
 	private static final double MIN_GAIN = 0.005;  // ignore combat gains under 0.5%
+	private static final double WIKI_TIER_WORTH = 0.05;   // a step up a Wiki table, in the Overall ranking
 	private static final double SECONDS_PER_KILL_EXTRA = 5;   // respawn, looting, walking
 	private static final Map<String, Double> OUTFIT_XP = Map.of("head", 0.4, "body", 0.8, "legs", 0.6, "feet", 0.2);
 	private static final double OUTFIT_SET_XP = 0.5;
@@ -90,6 +94,8 @@ final class Upgrades
 		this.player = player;
 		this.prices = prices;
 		this.combat = new Combat(player);
+		this.combat.onTask = focus.task;
+		this.combat.weapon = focus.weapon;
 		this.iron = player.account.ironman();
 		this.ownedIds = ownedIds;
 		this.bySlot = bySlot;
@@ -145,16 +151,163 @@ final class Upgrades
 		{
 			return List.of(one);   // judged on it even when this style can't reach it: reaches() keeps it out
 		}
-		Focus.Target t = focus.target;
+		return monsters(ds, focus.target, focus.type, hit);
+	}
+
+	/**
+	 * Bosses, other monsters or both (both with no type: the general reference set), of one type when given (any
+	 * monster of that type, when the content lists have none), that the style can hit.
+	 */
+	static List<Monster> monsters(Dataset ds, Focus.Target t, String type, int hit)
+	{
 		List<Monster> out = new ArrayList<>();
-		for (Monster m : t == Focus.Target.ANY ? ds.referenceMonsters() : ds.focusMonsters())
+		Iterable<Monster> pool = t == Focus.Target.ANY && type == null ? ds.referenceMonsters() : ds.focusMonsters();
+		for (Monster m : pool)
 		{
-			if (m.hitBy(hit) && (t == Focus.Target.ANY || m.boss() == (t == Focus.Target.BOSSES)))
+			if (m.hitBy(hit) && (t == Focus.Target.ANY || m.boss() == (t == Focus.Target.BOSSES))
+				&& (type == null || m.is(type)))
 			{
 				out.add(m);
 			}
 		}
+		if (out.isEmpty() && type != null)
+		{
+			for (String name : ds.monsterNames(t == Focus.Target.BOSSES))
+			{
+				Monster m = ds.monster(name);
+				if (m.hitBy(hit) && m.is(type))
+				{
+					out.add(m);
+				}
+			}
+		}
 		return out.isEmpty() ? ds.referenceMonsters() : out;
+	}
+
+	/**
+	 * Owned item id → why it's needed: it's in your best set for a style against some kind of fight (the general mix,
+	 * bosses, other monsters, demons, dragons, undead, kalphites; on a slayer task too when you own a black mask or
+	 * slayer helmet). Only the styles and slots of the doubtful items are searched (with weapon, shield and ammo
+	 * together, since they decide each other), each context on at most {@link #CONTEXT_MONSTERS} of its monsters.
+	 */
+	static Map<Integer, String> bestSomewhere(Engine en, PlayerState player, Map<String, List<Owned>> bySlot,
+		List<GearItem> doubtful)
+	{
+		Dataset ds = en.dataset();
+		java.util.EnumSet<Slot> slots = java.util.EnumSet.noneOf(Slot.class);
+		java.util.EnumSet<Style> styles = java.util.EnumSet.noneOf(Style.class);
+		for (GearItem g : doubtful)
+		{
+			Slot sl = Loadouts.slotOf(g);
+			slots.add(sl);
+			if (sl == Slot.WEAPON || sl == Slot.SHIELD || sl == Slot.AMMO)
+			{
+				slots.add(Slot.WEAPON);
+				slots.add(Slot.SHIELD);
+				slots.add(Slot.AMMO);
+			}
+			for (Purpose p : Roles.of(g))
+			{
+				for (Style s : Style.values())
+				{
+					if (p.role == role(s))
+					{
+						styles.add(s);
+					}
+				}
+			}
+		}
+		Map<Style, List<GearItem>> wearable = new EnumMap<>(Style.class);
+		boolean helm = false;
+		for (Style s : Style.values())
+		{
+			wearable.put(s, new ArrayList<>());
+		}
+		for (List<Owned> l : bySlot.values())
+		{
+			for (Owned o : l)
+			{
+				String n = o.item.name.toLowerCase();
+				helm |= n.contains("slayer helmet") || n.startsWith("black mask");
+				if (!player.canWear(o.item))
+				{
+					continue;
+				}
+				for (Style s : Style.values())
+				{
+					if (o.does(role(s)))
+					{
+						wearable.get(s).add(o.item);
+					}
+				}
+			}
+		}
+		Set<GearItem> unsure = new HashSet<>(doubtful);
+		for (List<GearItem> l : wearable.values())
+		{   // ties go to the item listed first: one already beaten never wins a tie with what beats it
+			l.sort(Comparator.comparing(unsure::contains));
+		}
+		Map<Integer, String> out = new HashMap<>();
+		for (Style s : styles)
+		{
+			if (wearable.get(s).isEmpty())
+			{
+				continue;
+			}
+			Combat plain = new Combat(player);
+			// one full search for the style; every context then only re-picks the doubtful slots from it
+			GearItem[] base = new Loadouts(s, wearable.get(s), plain, sample(ds.referenceMonsters())).best();
+			record(out, s, base, "monsters in general", false);
+			for (Focus.Target t : new Focus.Target[]{Focus.Target.BOSSES, Focus.Target.OTHERS})
+			{
+				context(out, s, plain, wearable.get(s), base, slots, monsters(ds, t, null, hit(s)),
+					t.label.toLowerCase(), false);
+			}
+			for (String[] type : Focus.TYPES)
+			{
+				context(out, s, plain, wearable.get(s), base, slots, monsters(ds, Focus.Target.ANY, type[0], hit(s)),
+					type[1].toLowerCase(), false);
+			}
+			if (helm && slots.contains(Slot.HEAD))
+			{   // a task only changes what the head slot is worth
+				Combat task = new Combat(player);
+				task.onTask = true;
+				context(out, s, task, wearable.get(s), base, java.util.EnumSet.of(Slot.HEAD),
+					ds.referenceMonsters(), "monsters in general", true);
+			}
+		}
+		return out;
+	}
+
+	static final int CONTEXT_MONSTERS = 5;
+
+	private static List<Monster> sample(List<Monster> all)
+	{
+		List<Monster> some = new ArrayList<>();
+		int step = Math.max(1, all.size() / CONTEXT_MONSTERS);
+		for (int i = 0; i < all.size() && some.size() < CONTEXT_MONSTERS; i += step)
+		{
+			some.add(all.get(i));
+		}
+		return some;
+	}
+
+	private static void context(Map<Integer, String> out, Style s, Combat c, List<GearItem> wearable, GearItem[] base,
+		Set<Slot> slots, List<Monster> all, String against, boolean task)
+	{
+		record(out, s, new Loadouts(s, wearable, c, sample(all)).improve(base, slots), against, task);
+	}
+
+	private static void record(Map<Integer, String> out, Style s, GearItem[] set, String against, boolean task)
+	{
+		for (GearItem g : set)
+		{
+			if (g != null)
+			{
+				out.putIfAbsent(g.id, "Best " + s.key + " " + Loadouts.slotOf(g).label().toLowerCase() + " you own against "
+					+ against + (task ? " on a slayer task" : ""));
+			}
+		}
 	}
 
 	private static int hit(Style s)
@@ -346,8 +499,59 @@ final class Upgrades
 
 	// ---- combat ----------------------------------------------------------------------------------------------------
 
+	private Monster searched()
+	{
+		return focus.monster == null ? null : ds.monster(focus.monster);
+	}
+
+	/** The searched monster's first Wiki table for this style (page order), or null. */
+	private Rec rec(Style s)
+	{
+		Monster one = searched();
+		if (one != null)
+		{
+			for (Rec r : one.recs())
+			{
+				if (r.style.equals(s.key))
+				{
+					return r;
+				}
+			}
+		}
+		return null;
+	}
+
+	/** The Wiki's tables for the searched monster, by style, in page order: what the panel says it's fought with. */
+	List<String> wikiStyles()
+	{
+		Monster one = searched();
+		List<String> out = new ArrayList<>();
+		if (one != null)
+		{
+			for (Rec r : one.recs())
+			{
+				String l = r.toString();
+				if (!out.contains(l))
+				{
+					out.add(l);
+				}
+			}
+		}
+		return out;
+	}
+
 	private List<Upgrade> combat(Style s)
 	{
+		Rec rec = rec(s);
+		Monster one = searched();
+		if (rec != null)
+		{
+			return byWiki(s, rec, one.name);
+		}
+		if (one != null && !one.recs().isEmpty())
+		{
+			return Collections.emptyList();   // its Strategies page doesn't fight it this way
+		}
 		Loadouts lo = loadouts.get(s);
 		GearItem[] set = base.get(s);
 		double before = baseDps.get(s);
@@ -378,6 +582,100 @@ final class Upgrades
 		return out;
 	}
 
+	/**
+	 * The Wiki table's slots: in each, the items it lists in tiers above the best one you own (and can wear), the
+	 * better tier ranking higher; DPS is shown when the model sees a gain. When what you wear there isn't in the table,
+	 * its top tier, and lower ones only when they do more. Ammo your weapon can't fire is skipped.
+	 */
+	private List<Upgrade> byWiki(Style s, Rec rec, String monster)
+	{
+		Loadouts lo = loadouts.get(s);
+		GearItem[] set = base.get(s);
+		double before = baseDps.get(s);
+		List<Upgrade> out = new ArrayList<>();
+		for (Slot slot : Slot.values())
+		{
+			if (slot == Slot.TWO_HANDED || slot == Slot.OTHER || !rec.covers(slot))
+			{
+				continue;
+			}
+			int[][] tiers = rec.tiers(slot);
+			Map<String, Integer> tierOfPage = new HashMap<>();
+			for (int i = 0; i < tiers.length; i++)
+			{
+				for (int id : tiers[i])
+				{
+					GearItem g = ds.get(id);
+					if (g != null)
+					{
+						tierOfPage.putIfAbsent(g.page(), i);
+					}
+				}
+			}
+			int yours = tiers.length;
+			for (List<Owned> l : bySlot.values())
+			{
+				for (Owned o : l)
+				{
+					Integer t = tierOfPage.get(o.item.page());
+					if (t != null && t < yours && player.canWear(o.item))
+					{
+						yours = t;
+					}
+				}
+			}
+			Map<String, Object[]> best = new HashMap<>();   // page → {item, tier}
+			for (int i = 0; i < yours; i++)
+			{
+				for (int id : tiers[i])
+				{
+					GearItem g = ds.get(id);
+					if (g == null || ownedPages.contains(g.page()) || !player.canWear(g) || !obtainable(g)
+						|| en.cosmetic(g))
+					{
+						continue;
+					}
+					Object[] had = best.get(g.page());
+					if (had == null)
+					{
+						best.put(g.page(), new Object[]{g, i});
+					}
+					else if ((int) had[1] == i)
+					{
+						had[0] = preferred((GearItem) had[0], g);
+					}
+				}
+			}
+			for (Object[] e : best.values())
+			{
+				GearItem g = (GearItem) e[0];
+				int tier = (int) e[1];
+				GearItem[] trial = lo.with(set, g);
+				if (trial == null)
+				{
+					continue;
+				}
+				double after = lo.dps(trial);
+				if (slot == Slot.AMMO && s == Style.RANGED && after <= 1e-9)
+				{
+					continue;   // the Wiki's arrows for someone with a crossbow, or the other way round
+				}
+				double dps = (after - before) / Math.max(before, 0.5);
+				if (yours == tiers.length && tier > 0 && dps <= MIN_GAIN
+					&& set[slot.ordinal()] != null)
+				{
+					continue;   // what you wear there isn't in the table: a lower tier only when it does more
+				}
+				int steps = yours - tier;
+				String label = (tier == 0 ? "Wiki's best" : "Wiki tier " + (tier + 1) + " of " + tiers.length)
+					+ " vs " + monster + (dps > MIN_GAIN ? String.format(", +%.1f%% %s DPS", dps * 100, s.key) : "");
+				out.add(cost(label(s), Loadouts.slotOf(g).label(), replaced(set, trial), g, steps + Math.max(0, dps),
+					label, steps * WIKI_TIER_WORTH + Math.max(0, dps)));
+			}
+		}
+		return out;
+	}
+
 	/** What the trial set no longer wears from the set: the weapon and shield a two-hander replaces, the old ammo. */
 	private static List<GearItem> replaced(GearItem[] set, GearItem[] trial)
 	{
@@ -402,7 +700,7 @@ final class Upgrades
 		{
 			GearItem g = ds.at(i);
 			if (g.slot == Slot.OTHER || ownedPages.contains(g.page()) || !player.canWear(g) || !hasRole(g, role)
-				|| !obtainable(g))
+				|| !obtainable(g) || en.cosmetic(g))
 			{
 				continue;
 			}
@@ -411,11 +709,17 @@ final class Upgrades
 		return family;
 	}
 
-	/** An untradeable item the Wiki gives no way to get is noise, not an upgrade. */
+	/**
+	 * An untradeable item the Wiki gives no way to get is noise, not an upgrade; so is a damaged, broken or uncharged
+	 * copy (the working one is suggested instead).
+	 */
 	private static boolean obtainable(GearItem g)
 	{
-		return g.tradeable || g.sources.length > 0;
+		return (g.tradeable || g.sources.length > 0) && (g.name.indexOf('(') < 0 || !WORN.matcher(g.name).find());
 	}
+
+	private static final java.util.regex.Pattern WORN = java.util.regex.Pattern.compile(
+		"\\((damaged|broken|uncharged|inactive|empty)\\)", java.util.regex.Pattern.CASE_INSENSITIVE);
 
 	private static Purpose.Role role(Style s)
 	{
@@ -510,7 +814,7 @@ final class Upgrades
 			for (int i = 0; i < l.size(); i++)
 			{
 				GearItem g = en.itemOnPage(l.page(i));
-				if (g == null || !player.canWear(g) || !obtainable(g))
+				if (g == null || !player.canWear(g) || !obtainable(g) || en.cosmetic(g))
 				{
 					continue;
 				}
@@ -570,7 +874,7 @@ final class Upgrades
 				{
 					ownedSlots.computeIfAbsent(skill, k -> new HashSet<>()).add(slot);
 				}
-				else if (player.canWear(g) && obtainable(g))
+				else if (player.canWear(g) && obtainable(g) && !en.cosmetic(g))
 				{
 					pieces.computeIfAbsent(skill, k -> new HashMap<>()).merge(slot, g, this::preferred);
 				}
@@ -641,6 +945,10 @@ final class Upgrades
 		Set<Integer> counted = new HashSet<>();
 		for (Owned r : retired(g))
 		{
+			if (!r.item.tradeable)
+			{
+				continue;   // only what the GE takes is ever suggested to go
+			}
 			Step sale = Worth.of(r.item, r.quantity, prices, iron);
 			counted.add(r.item.id);
 			if (sale.gp > 0)
@@ -651,7 +959,7 @@ final class Upgrades
 		}
 		for (GearItem f : from)
 		{   // what you'd stop wearing for this, even if it keeps a niche (a faceguard's prayer bonus)
-			if (!keep.contains(f.name) && counted.add(f.id))
+			if (f.tradeable && !keep.contains(f.name) && counted.add(f.id))
 			{
 				Step sale = Worth.of(f, 1, prices, iron);
 				if (sale.gp > 0)

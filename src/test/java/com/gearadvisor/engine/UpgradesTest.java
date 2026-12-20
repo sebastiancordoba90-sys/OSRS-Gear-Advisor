@@ -68,34 +68,34 @@ public class UpgradesTest
 	}
 
 	@Test
-	public void theGearAnUpgradeReplacesIsSoldForItsSlotDismantledWhenUntradeable()
+	public void theGearAnUpgradeReplacesIsSoldForItsSlotButNeverAnUntradeable()
 	{
-		// the faceguard keeps a prayer bonus, but the helm takes its place in your melee set: dismantle it, sell the parts
-		Prices p = prices("Oathplate helm", 74_000_000, "Basilisk jaw", 26_000_000, "Helm of Neitiznot", 50_000);
-		Analysis a = analyse(AccountType.MAIN, levels(99), p, new String[]{"Abyssal whip", "Neitiznot faceguard"},
+		// the helm takes the berserker helm's place in your melee set: it sells; the untradeable faceguard never does
+		Prices p = prices("Oathplate helm", 74_000_000, "Berserker helm", 26_000_000);
+		Analysis a = analyse(AccountType.MAIN, levels(99), p, new String[]{"Abyssal whip", "Berserker helm"},
 			new int[]{1, 1});
 		Upgrade u = rung(a, "Melee", "Oathplate helm");
-		assertEquals("Neitiznot faceguard", u.from.get(0).name);
-		long parts = (26_000_000 - Prices.tax(26_000_000)) + (50_000 - Prices.tax(50_000));
+		assertEquals("Berserker helm", u.from.get(0).name);
 		Step sale = null;
 		for (Step s : u.sales)
 		{
-			if (s.what.startsWith("Neitiznot faceguard"))
+			if (s.what.startsWith("Berserker helm"))
 			{
 				sale = s;
 			}
 		}
-		assertNotNull("faceguard among the sales: " + u.sales, sale);
-		assertEquals(Kind.DISMANTLE, sale.kind);
-		assertEquals(parts, sale.gp);
-		assertTrue(sale.what, sale.what.contains("Basilisk jaw"));
+		assertNotNull("berserker helm among the sales: " + u.sales, sale);
+		assertEquals(26_000_000 - Prices.tax(26_000_000), sale.gp);
+		Analysis face = analyse(AccountType.MAIN, levels(99), p, new String[]{"Abyssal whip", "Neitiznot faceguard"},
+			new int[]{1, 1});
+		assertTrue(rung(face, "Melee", "Oathplate helm").sales.stream().noneMatch(s -> s.what.contains("faceguard")));
 	}
 
 	@Test
 	public void affordabilityCountsYourCashThenWhatTheSlotCanSell()
 	{
-		Prices p = prices("Oathplate helm", 74_000_000, "Basilisk jaw", 26_000_000, "Helm of Neitiznot", 50_000);
-		String[] bank = {"Abyssal whip", "Neitiznot faceguard", "Coins"};
+		Prices p = prices("Oathplate helm", 74_000_000, "Berserker helm", 26_000_000);
+		String[] bank = {"Abyssal whip", "Berserker helm", "Coins"};
 		Upgrade rich = rung(analyseCash(p, bank, 80_000_000), "Melee", "Oathplate helm");
 		Upgrade selling = rung(analyseCash(p, bank, 50_000_000), "Melee", "Oathplate helm");
 		Upgrade poor = rung(analyseCash(p, bank, 1_000_000), "Melee", "Oathplate helm");
@@ -190,29 +190,25 @@ public class UpgradesTest
 	}
 
 	@Test
-	public void theSellListIsWorthOrderedAndDismantlesUntradeables()
+	public void theSellListIsWorthOrderedAndLeavesOutUntradeables()
 	{
-		// the ornamented scimitar is untradeable: dismantled, its scimitar and kit sell
-		Prices p = prices("Dragon scimitar", 100_000, "Dragon scimitar ornament kit", 2_000_000);
-		Analysis a = analyse(AccountType.MAIN, levels(99), p, new String[]{"Dragon scimitar (or)", "Abyssal tentacle",
-			"Rune scimitar", "Berserker helm", "Neitiznot faceguard"}, new int[]{1, 1, 1, 1, 1});
+		// the tentacle outdoes both scimitars, but the ornamented one is untradeable: never on the list
+		Prices p = prices("Dragon scimitar", 100_000, "Rune scimitar", 15_000);
+		Analysis a = analyse(AccountType.MAIN, levels(99), p, new String[]{"Dragon scimitar (or)", "Dragon scimitar",
+			"Abyssal tentacle", "Rune scimitar", "Berserker helm", "Neitiznot faceguard"}, new int[]{1, 1, 1, 1, 1, 1});
 		long last = Long.MAX_VALUE;
-		Analysis.Suggestion or = null;
 		for (Analysis.Suggestion s : a.redundant)
 		{
 			assertNotNull(s.worth);
 			assertTrue("most valuable first: " + a.redundant, s.worth.gp <= last);
+			assertTrue("only what the GE takes: " + s, s.item.tradeable);
 			last = s.worth.gp;
-			if (s.item.name.equals("Dragon scimitar (or)"))
-			{
-				or = s;
-			}
 		}
-		assertNotNull("the tentacle outdoes the scimitar: " + a.redundant, or);
-		assertEquals(Kind.DISMANTLE, or.worth.kind);
-		assertEquals(Disposal.DISMANTLE_SELL, or.disposal);
-		assertEquals((100_000 - Prices.tax(100_000)) + (2_000_000 - Prices.tax(2_000_000)), or.worth.gp);
-		assertEquals("Dragon scimitar (or)", a.redundant.get(0).item.name);
+		Analysis.Suggestion dragon = a.redundant.stream().filter(s -> s.item.name.equals("Dragon scimitar")).findFirst()
+			.orElseThrow(() -> new AssertionError("the tentacle outdoes the dragon scimitar: " + a.redundant));
+		assertEquals(Disposal.SELL_GE, dragon.disposal);
+		assertEquals(100_000 - Prices.tax(100_000), dragon.worth.gp);
+		assertTrue(a.redundant.stream().noneMatch(s -> s.item.name.equals("Dragon scimitar (or)")));
 	}
 
 	@Test
@@ -449,12 +445,12 @@ public class UpgradesTest
 	// ---- helpers ---------------------------------------------------------------------------------------------------
 
 	/**
-	 * Median of 9 timed runs after 10 warm-up runs (a long session runs warm). One run alone mostly measures whichever
+	 * Median of 9 timed runs after 20 warm-up runs (a long session runs warm). One run alone mostly measures whichever
 	 * JIT compile or garbage collection lands in it.
 	 */
 	static double medianMs(Runnable r)
 	{
-		for (int i = 0; i < 10; i++)
+		for (int i = 0; i < 20; i++)
 		{
 			r.run();
 		}

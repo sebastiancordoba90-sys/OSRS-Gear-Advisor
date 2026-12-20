@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -178,6 +179,7 @@ public final class Dataset
 			List<GearItem> items = new ArrayList<>();
 			Map<String, Ladder> ladders = new LinkedHashMap<>();
 			List<Monster> monsters = new ArrayList<>();
+			Map<String, List<Rec>> recs = new HashMap<>();
 			String generated = "";
 			int version = -1;
 			r.beginObject();
@@ -211,6 +213,14 @@ public final class Dataset
 						}
 						r.endArray();
 						break;
+					case "recs":
+						r.beginArray();
+						while (r.hasNext())
+						{
+							rec(recs);
+						}
+						r.endArray();
+						break;
 					case "ladders":
 						r.beginArray();
 						while (r.hasNext())
@@ -228,6 +238,14 @@ public final class Dataset
 			if (version != VERSION)
 			{
 				throw new IOException("Dataset has no version, this plugin reads version " + VERSION);
+			}
+			for (Monster m : monsters)
+			{
+				List<Rec> l = recs.get(m.name);
+				if (l != null)
+				{
+					m.recs = Collections.unmodifiableList(l);
+				}
 			}
 			return new Dataset(items.toArray(new GearItem[0]), ladders, monsters, generated);
 		}
@@ -384,6 +402,9 @@ public final class Dataset
 			String[] attr = NO_STRINGS;
 			boolean ref = false;
 			int focus = 0, styles = 0;
+			boolean boss = false;
+			String weak = null;
+			int weakPct = 0;
 			r.beginObject();
 			while (r.hasNext())
 			{
@@ -398,11 +419,68 @@ public final class Dataset
 					case "ref": ref = r.nextBoolean(); break;
 					case "focus": focus = bits(strings(), Monster.FOCUS_NAMES); break;
 					case "styles": styles = bits(strings(), Monster.STYLE_NAMES); break;
+					case "boss": boss = r.nextBoolean(); break;
+					case "weak": weak = str(); break;
+					case "weakPct": weakPct = r.nextInt(); break;
 					default: r.skipValue();
 				}
 			}
 			r.endObject();
-			return new Monster(name, cb, hp, lvl[0], lvl[1], def, attr, ref, focus, styles);
+			Monster m = new Monster(name, cb, hp, lvl[0], lvl[1], def, attr, ref, focus, styles, boss);
+			m.weak = weak;
+			m.weakPct = weakPct;
+			return m;
+		}
+
+		/** One recommended-equipment table, added to its monster's list. */
+		private void rec(Map<String, List<Rec>> into) throws IOException
+		{
+			String monster = "", style = "", label = null;
+			Map<Slot, int[][]> tiers = new EnumMap<>(Slot.class);
+			r.beginObject();
+			while (r.hasNext())
+			{
+				switch (r.nextName())
+				{
+					case "m": monster = str(); break;
+					case "s": style = str(); break;
+					case "l": label = str(); break;
+					case "t":
+						r.beginObject();
+						while (r.hasNext())
+						{
+							Slot slot = Slot.fromWiki(r.nextName());
+							List<int[]> cells = new ArrayList<>();
+							r.beginArray();
+							while (r.hasNext())
+							{
+								List<Integer> ids = new ArrayList<>();
+								r.beginArray();
+								while (r.hasNext())
+								{
+									ids.add(r.nextInt());
+								}
+								r.endArray();
+								int[] cell = new int[ids.size()];
+								for (int i = 0; i < cell.length; i++)
+								{
+									cell[i] = ids.get(i);
+								}
+								cells.add(cell);
+							}
+							r.endArray();
+							if (slot != Slot.OTHER)
+							{
+								tiers.put(slot, cells.toArray(new int[0][]));
+							}
+						}
+						r.endObject();
+						break;
+					default: r.skipValue();
+				}
+			}
+			r.endObject();
+			into.computeIfAbsent(monster, k -> new ArrayList<>()).add(new Rec(style, label, tiers));
 		}
 
 		/** Names to bits by their place in a list; unknown names are ignored (a newer dataset may add some). */

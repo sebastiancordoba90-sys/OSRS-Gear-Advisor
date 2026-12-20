@@ -48,20 +48,23 @@ not, sell these from the slot to pay for it". No merching or crafting-margin cha
 | Settings (account mode, budget, time limit, keep-list, bank marks, live prices + warning) | `GearAdvisorConfig.java` |
 | Live price mode (prices.runescape.wiki, injected OkHttp/Gson, streamed) | `LivePrices.java` |
 | Bank overlay (Find: dim the rest, frame the asked-for items; optional red frame on sell items) | `ui/BankOverlay.java`; bank tabs per item read in `GearAdvisorPlugin.read` from the `BANK_TAB_n` varbits |
+| Bank open/closed (Gear tab locked while closed), scrolling the bank to a found item | `GearAdvisorPlugin.onWidgetLoaded/onWidgetClosed`, `scrollBank` (on `BANKMAIN_BUILD`, then `UPDATE_SCROLLBAR`) |
 | Budget and time limits | `engine/Limits.java` |
 | Owned gear grouping | `data/OwnedGear.java` |
 | Purposes and "at least as good" rules (one place) | `engine/Roles.java` |
-| Redundancy, kept-for-building, tier tags, indexes, ids that need a price | `engine/Engine.java` |
-| DPS formulas (melee, ranged, magic, powered staves, void, ammo fit) | `engine/Dps.java`; levels, potions, prayers and unlocks in `engine/Combat.java` |
+| Redundancy (tradeables only), kept-for-building, ornamented copies (`isCosmetic`), ammo classes, protect tags, tier tags, indexes, ids that need a price | `engine/Engine.java`; protect tags (`protect:dragonfire`, ...) in `pipeline/curated/effects.json` |
+| Kept because it's still your best somewhere (bosses, monsters, a monster type, on task) | `Upgrades.bestSomewhere` |
+| DPS formulas (melee, ranged, magic, powered staves, spellbooks and elemental weakness, void, ammo and bolt fit, target bonuses in `Dps.bonus`, weapon filter) | `engine/Dps.java`; levels, potions, prayers, unlocks, on task, weapon filter in `engine/Combat.java` |
 | Best owned set per style | `engine/Loadouts.java` |
 | Upgrade candidates, cost paths (GE first, shop, make only when unbuyable, drop effort), stacks, slot tracks, picks, Overall order, affordability | `engine/Upgrades.java`; one result in `Upgrade.java`, tracks in `Analysis.Track`; price snapshot in `Prices.java` |
-| What selling an item brings in (GE after tax, dismantle and sell parts, alch) | `engine/Worth.java` (Sell tab and slot sales alike) |
-| Upgrades tab filters (Combat: target, searched monster, style; Skilling: skill, activity) | `engine/Focus.java`; activities per skill in `engine/Activity.java`; stored as hidden settings `focus*`; boxes and the monster search in `ui/GearPanel.java` |
-| Monsters per content focus, bosses, styles that can hit them, chosen boss phases | `pipeline/curated/monsters.json`, read by `Monsters.kt`; `data/Monster.java` |
+| What selling an item brings in (GE after tax, alch; only tradeables are ever suggested) | `engine/Worth.java` (Sell tab and slot sales alike) |
+| Upgrades tab filters (Combat: target, type, on task, searched monster, style, weapon or spellbook; Skilling: skill, activity) | `engine/Focus.java`; activities per skill in `engine/Activity.java`; stored as hidden settings `focus*`; boxes and the monster search in `ui/GearPanel.java` |
+| Monsters per content focus, bosses (Wiki category `BOSS_SEARCH`), elemental weakness, styles that can hit them, chosen boss phases | `pipeline/curated/monsters.json`, read by `Monsters.kt`; `data/Monster.java` |
+| The Wiki's recommended equipment per monster (`recs`: style, label, slot → tiers; worn copies mapped to the working item) | `monsterRecs` in `Progression.kt`, ids in `Main.kt`; `data/Rec.java`; used by `Upgrades.byWiki` |
 | Dismantle flag (Wiki infobox options, via search) | `WikiClient.searchTitles`, `DISMANTLE_SEARCH` in `Main.kt`; `GearItem.dismantles` |
 | Account mode, levels, disposal | `engine/AccountType.java`, `PlayerState.java`, `Disposal.java` |
 | Engine fixture banks (every account mode) | `src/test/java/com/gearadvisor/engine/EngineTest.java` |
-| DPS hand-worked cases; the Wiki calculator's own cases; upgrade paths with made-up prices | `DpsTest.java`, `CalculatorCasesTest.java`, `UpgradesTest.java` |
+| DPS hand-worked cases; the Wiki calculator's own cases; upgrade paths with made-up prices; fight-aware rules (ornaments, ammo, hybrids, types, spellbooks, bosses, Wiki recs) | `DpsTest.java`, `CalculatorCasesTest.java`, `UpgradesTest.java`, `TargetsTest.java` |
 | Side panel (tabs: Upgrades, Sell, Gear) | `ui/GearPanel.java`; colours and widgets in `ui/Look.java` (Swing HTML counts a CSS px as 4/3 of a pixel: `Look.text` corrects it); equipment grid in `ui/EquipmentGrid.java` |
 | The bundled dataset | `src/main/resources/com/gearadvisor/dataset.json` (written by the pipeline; never edit by hand) |
 | Hub manifest; Hub icon | `runelite-plugin.properties`; `icon.png` (48×72, drawn in code, no game art) |

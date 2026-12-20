@@ -1,5 +1,8 @@
 package com.gearadvisor.data;
 
+import java.util.Collections;
+import java.util.List;
+
 /** A monster's defensive side, for the DPS model and ironman time to kill. */
 public final class Monster
 {
@@ -26,9 +29,25 @@ public final class Monster
 		this(name, combatLevel, hitpoints, defenceLevel, magicLevel, def, attributes, reference, 0, 0);
 	}
 
+	/** Elemental weakness (air, water, earth, fire) and its size in percent; null and 0 when none. */
+	String weak;
+	int weakPct;
+	/** The Wiki's recommended-equipment tables for it, in page order. */
+	List<Rec> recs = Collections.emptyList();
+
+	/** In the Wiki's Bosses category. */
+	private final boolean wikiBoss;
+
 	Monster(String name, int combatLevel, int hitpoints, int defenceLevel, int magicLevel, short[] def,
 		String[] attributes, boolean reference, int focus, int styles)
 	{
+		this(name, combatLevel, hitpoints, defenceLevel, magicLevel, def, attributes, reference, focus, styles, false);
+	}
+
+	Monster(String name, int combatLevel, int hitpoints, int defenceLevel, int magicLevel, short[] def,
+		String[] attributes, boolean reference, int focus, int styles, boolean boss)
+	{
+		this.wikiBoss = boss;
 		this.focus = focus;
 		this.styles = styles;
 		this.name = name;
@@ -39,12 +58,63 @@ public final class Monster
 		this.def = def;
 		this.attributes = attributes;
 		this.reference = reference;
+		int k = 0;
+		for (int i = 0; i < KINDS.length; i++)
+		{
+			for (String a : attributes)
+			{
+				k |= a.equals(KINDS[i]) ? 1 << i : 0;
+			}
+		}
+		this.kinds = k;
 	}
 
-	/** A boss: listed under Bossing, Raids or Wilderness (the Wilderness list is its bosses). */
+	/** Attributes the DPS model asks about on every hit, as bits of {@link #kinds}. */
+	private static final String[] KINDS = {"undead", "demon", "dragon", "kalphite"};
+	private final int kinds;
+
+	/** A boss: in the Wiki's Bosses category, or listed under Bossing, Raids or Wilderness. */
 	public boolean boss()
 	{
-		return (focus & (BOSSING | RAIDS | WILDERNESS)) != 0;
+		return wikiBoss || (focus & (BOSSING | RAIDS | WILDERNESS)) != 0;
+	}
+
+	/** Whether it has this attribute ("undead", "demon", "dragon", "kalphite", ...). */
+	public boolean is(String attribute)
+	{
+		for (int i = 0; i < KINDS.length; i++)
+		{
+			if (KINDS[i].equals(attribute))
+			{
+				return (kinds & 1 << i) != 0;
+			}
+		}
+		for (String a : attributes)
+		{
+			if (a.equals(attribute))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Its elemental weakness (air, water, earth or fire), or null. */
+	public String weakness()
+	{
+		return weak;
+	}
+
+	/** How much more elemental spells of its weakness hit, in percent. */
+	public int weaknessPercent()
+	{
+		return weakPct;
+	}
+
+	/** The Wiki's recommended-equipment tables for it, in page order (the main style first); empty when none. */
+	public List<Rec> recs()
+	{
+		return recs;
 	}
 
 	/** Whether a style can hit it ({@link #HIT_MELEE}, {@link #HIT_RANGED} or {@link #HIT_MAGIC}). */

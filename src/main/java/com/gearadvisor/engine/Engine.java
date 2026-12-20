@@ -10,6 +10,7 @@ import com.gearadvisor.engine.Analysis.Owned;
 import com.gearadvisor.engine.Analysis.Suggestion;
 import com.gearadvisor.engine.Purpose.Role;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -18,6 +19,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Tags the gear you own with its progression tier and finds items made redundant by better ones you own. Pure: it
@@ -44,6 +47,7 @@ public final class Engine
 	private final Map<String, GearItem> byPage = new HashMap<>();           // ladder pages → an item, for estimates
 	private final Map<String, List<GearItem>> madeFrom = new HashMap<>();   // material name → gear made from it
 	private final Map<String, GearItem> byName = new HashMap<>();           // item name → item (recipe parts)
+	private final Set<Integer> cosmetic = new HashSet<>();                  // ornamented or recoloured copies
 
 	public Engine(Dataset ds)
 	{
@@ -81,6 +85,62 @@ public final class Engine
 				}
 			}
 		}
+		Map<String, GearItem> lower = new HashMap<>();
+		for (int i = 0; i < ds.size(); i++)
+		{
+			GearItem g = ds.at(i);   // the copy on its own page ("Malediction ward"), not one on the (or) page
+			lower.merge(g.name.toLowerCase(), g, (had, now) -> !had.name.equals(had.page()) && now.name.equals(now.page())
+				? now : had);
+		}
+		for (int i = 0; i < ds.size(); i++)
+		{
+			if (isCosmetic(ds.at(i), lower))
+			{
+				cosmetic.add(ds.at(i).id);
+			}
+		}
+	}
+
+	private static final Pattern ORNAMENT = Pattern.compile("\\s*\\((or|o|g|t|h[1-5]|cr)\\)");
+
+	/**
+	 * An ornamented or recoloured copy: another item with the very same stats is named like it without an ornament
+	 * ("Dragon scimitar (or)", "Rune platebody (g)", "Trident of the Seas (full) (o)"), or its Wiki page is the
+	 * ornamented one ("Malediction ward" on the "Malediction ward (or)" page), or it has a leading word more ("Volcanic
+	 * abyssal whip", "Holy sanguinesti staff", "Black slayer helmet (i)"). Never recommended: the plain item does the
+	 * same job.
+	 */
+	private static boolean isCosmetic(GearItem g, Map<String, GearItem> lower)
+	{
+		String n = g.name.toLowerCase();
+		for (String s : new String[]{n, g.page().toLowerCase()})
+		{
+			Matcher m = ORNAMENT.matcher(s);
+			if (m.find() && sameStats(g, lower.get(s.substring(0, m.start()) + s.substring(m.end()))))
+			{
+				return true;
+			}
+		}
+		for (int at = n.indexOf(' '); at > 0; at = n.indexOf(' ', at + 1))
+		{
+			if (sameStats(g, lower.get(n.substring(at + 1))))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean sameStats(GearItem a, GearItem b)
+	{
+		return b != null && b != a && a.slot == b.slot && Arrays.equals(a.atk, b.atk) && Arrays.equals(a.def, b.def)
+			&& a.str == b.str && a.rstr == b.rstr && a.mdmg == b.mdmg && a.prayer == b.prayer && a.speed == b.speed;
+	}
+
+	/** An ornamented or recoloured copy of another item (see {@link #isCosmetic}). */
+	boolean cosmetic(GearItem g)
+	{
+		return cosmetic.contains(g.id);
 	}
 
 	public Dataset dataset()
@@ -180,7 +240,8 @@ public final class Engine
 			for (OwnedGear.Entry e : list)
 			{
 				List<Purpose> purposes = Roles.of(e.item);
-				Owned o = new Owned(e.item, e.quantity, purposes, tier(e.item, purposes));
+				Owned o = new Owned(e.item, e.quantity, purposes, tier(e.item, purposes),
+					Math.max(0, Worth.of(e.item, e.quantity, prices, player.account.ironman()).gp));
 				out.add(o);
 				bySlot.computeIfAbsent(Purpose.ladderSlot(e.item), k -> new ArrayList<>()).add(o);
 				ownedPages.add(e.item.page());
@@ -203,6 +264,25 @@ public final class Engine
 				}
 			}
 		}
+		if (!redundant.isEmpty())
+		{   // never sell what's in your best set for some kind of fight: a whip that only loses on stats elsewhere
+			List<GearItem> doubtful = new ArrayList<>();
+			for (Suggestion s : redundant)
+			{
+				doubtful.add(s.item);
+			}
+			Map<Integer, String> best = Upgrades.bestSomewhere(this, player, bySlot, doubtful);
+			for (int i = redundant.size() - 1; i >= 0; i--)
+			{
+				Suggestion s = redundant.get(i);
+				String why = best.get(s.item.id);
+				if (why != null)
+				{
+					redundant.remove(i);
+					kept.add(new Suggestion(s.item, s.quantity, s.beatenBy, s.purposes, null, why));
+				}
+			}
+		}
 		// what each would bring in, most valuable first: the sales that pay for upgrades
 		boolean iron = player.account.ironman();
 		for (int i = 0; i < redundant.size(); i++)
@@ -219,6 +299,7 @@ public final class Engine
 		Map<String, List<Upgrade>> upgrades = Collections.emptyMap();
 		Map<String, List<Analysis.Track>> tracks = Collections.emptyMap();
 		List<Upgrade> overall = Collections.emptyList();
+		List<String> wiki = Collections.emptyList();
 		if (player.levelsKnown())
 		{
 			Set<Integer> ownedIds = new HashSet<>();
@@ -240,9 +321,12 @@ public final class Engine
 			upgrades = Collections.unmodifiableMap(r.upgrades);
 			tracks = Collections.unmodifiableMap(r.tracks);
 			overall = Collections.unmodifiableList(r.overall);
+			wiki = Collections.unmodifiableList(u.wikiStyles());
 		}
-		return new Analysis(player, Collections.unmodifiableMap(gear), Collections.unmodifiableList(redundant),
+		Analysis a = new Analysis(player, Collections.unmodifiableMap(gear), Collections.unmodifiableList(redundant),
 			Collections.unmodifiableList(kept), setups, upgrades, tracks, overall, cash, focus);
+		a.wikiTables = wiki;
+		return a;
 	}
 
 	// ---- redundancy ------------------------------------------------------------------------------------------------
@@ -276,9 +360,9 @@ public final class Engine
 
 	Suggestion judge(Owned a, List<Owned> sameSlot, PlayerState player, Set<String> ownedPages)
 	{
-		if (a.purposes.isEmpty() || a.item.hasTag("special"))
+		if (a.purposes.isEmpty() || a.item.hasTag("special") || !a.item.tradeable)
 		{
-			return null;
+			return null;   // untradeables are never suggested to go: they're earned, and often can't be got back
 		}
 		List<Owned> candidates = new ArrayList<>();
 		for (Owned b : sameSlot)
@@ -336,6 +420,10 @@ public final class Engine
 	 */
 	static boolean canReplace(GearItem b, GearItem a)
 	{
+		if (a.slot == Slot.AMMO && !ammoClass(a).equals(ammoClass(b)))
+		{
+			return false;   // arrows, bolts and javelins are different jobs: bolts never retire arrows
+		}
 		boolean aCharged = a.hasTag(CHARGED);
 		if (b.hasTag(CHARGED) && !aCharged)
 		{
@@ -352,6 +440,20 @@ public final class Engine
 	}
 
 	private static final String CHARGED = "charged";
+
+	/** What fires it: "arrow", "bolt", "javelin", "dart", ... or the item's own name for blessings and the rest. */
+	static String ammoClass(GearItem g)
+	{
+		String n = g.name.toLowerCase();
+		for (String c : new String[]{"arrow", "bolt", "javelin", "dart", "knife", "thrownaxe", "chinchompa", "brutal"})
+		{
+			if (n.contains(c))
+			{
+				return c;
+			}
+		}
+		return n;
+	}
 
 	/**
 	 * An item made from a, that you don't own, and that would be strictly better than every item that beats a on a's
