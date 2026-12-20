@@ -1,0 +1,4 @@
+{
+  "_about": "General reference monsters: combat upgrades are judged by DPS averaged over these. They span low to very high defence and have no attribute that only special gear exploits. Each name is a Wiki page with an infobox_monster row; the pipeline stops if one is missing.",
+  "reference": ["Hill Giant", "Fire giant", "Ankou", "Abyssal demon", "General Graardor", "Commander Zilyana"]
+}

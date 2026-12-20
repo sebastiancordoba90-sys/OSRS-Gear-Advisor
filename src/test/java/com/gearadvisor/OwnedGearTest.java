@@ -18,7 +18,7 @@ public class OwnedGearTest
 	@Test
 	public void groupsBySlotMergesDuplicatesAndIgnoresNonGear() throws IOException
 	{
-		Dataset ds = DatasetTest.parse("{\"version\":2,\"items\":["
+		Dataset ds = DatasetTest.parse("{\"version\":3,\"items\":["
 			+ String.format(ITEM, 4151, "Abyssal whip", "weapon") + ","
 			+ String.format(ITEM, 1333, "Rune scimitar", "weapon") + ","
 			+ String.format(ITEM, 892, "Rune arrow", "ammo") + "]}");

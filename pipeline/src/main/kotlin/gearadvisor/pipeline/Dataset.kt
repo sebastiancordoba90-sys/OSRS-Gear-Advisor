@@ -26,17 +26,18 @@ data class Item(
     val tradeable: Boolean,
     val members: Boolean,
     val buyLimit: Int = 0,
+    val alch: Int = 0,         // high alchemy value in coins
     val req: Map<String, Int>? = null,       // skill levels needed to wear or use it (from the Wiki page lead)
     val quests: List<String>? = null,        // quests the Wiki ties to wearing or obtaining it
     val src: List<Source>? = null,           // ways to obtain it: drops, shops, recipes
     val tags: List<String>? = null,          // curated: set effects, task bonuses, teleports, outfits, tools, special
 )
 
-const val DATASET_VERSION = 2
+const val DATASET_VERSION = 3
 
-/** Item copies that only exist in other game modes (Leagues, Deadman, LMS, minigame loan copies). */
+/** Items and monsters that only exist in other game modes: Leagues (incl. Echo bosses), Deadman, LMS, minigame loan copies, Gauntlet gear. */
 val OTHER_MODE = Regex(
-    """League|Trailblazer|Deadman|Emir's Arena|Soul Wars|Last Man Standing|Pete Kayer's Challenges|\(The Gauntlet\)|^Echo """,
+    """League|Trailblazer|Deadman|Emir's Arena|Soul Wars|Last Man Standing|Pete Kayer's Challenges|\(The Gauntlet\)|^Echo |\(Echo\)|\((basic|attuned|perfected)\)""",
     RegexOption.IGNORE_CASE,
 )
 
@@ -49,6 +50,7 @@ val BONUS_FIELDS = listOf(
 
 val ITEM_FIELDS = listOf(
     "page_name", "page_name_sub", "item_name", "item_id", "tradeable", "is_members_only", "buy_limit", "removal_date",
+    "high_alchemy_value",
 )
 
 /**
@@ -85,9 +87,30 @@ fun join(bonusRows: List<JsonObject>, itemRows: List<JsonObject>): List<Item> {
                     tradeable = row.flag("tradeable"),
                     members = row.flag("is_members_only"),
                     buyLimit = row.int("buy_limit"),
+                    alch = row.int("high_alchemy_value"),
                 )
             )
         }
     }
     return out.values.sortedBy { it.id }
+}
+
+/**
+ * Item name (lower case) → game id for every current item: a tradeable version first, then the one on its own page, and
+ * never a copy from another game mode. Recipe materials carry the id so the plugin can price them and see whether you
+ * own them.
+ */
+fun materialIds(itemRows: List<JsonObject>): Map<String, Int> {
+    val best = HashMap<String, Pair<Int, Int>>()   // name -> (rank, id); rank: tradeable 2, own page 1
+    for (row in itemRows) {
+        if (row.text("removal_date") != null) continue
+        val name = row.text("item_name") ?: continue
+        val page = row.text("page_name") ?: continue
+        if (listOfNotNull(name, page, row.text("page_name_sub")).any { OTHER_MODE.containsMatchIn(it) }) continue
+        val id = row.list("item_id").firstNotNullOfOrNull { it.trim().toIntOrNull() } ?: continue
+        val rank = (if (row.flag("tradeable")) 2 else 0) + (if (page.equals(name, ignoreCase = true)) 1 else 0)
+        val key = name.lowercase()
+        if ((best[key]?.first ?: -1) < rank) best[key] = rank to id
+    }
+    return best.mapValues { it.value.second }
 }

@@ -30,3 +30,21 @@
   - The panel shows tiers and a "Could get rid of" list (the full UI comes in Phase 4).
   - Fixture banks (early, mid, late, skiller) are tested on every account mode. A 1,000-item bank is analysed in
     16 ms, and the dataset plus the engine use about 2.3 MB.
+- Phase 3: upgrades with their full path and cost.
+  - Dataset v3: high-alch values, 404 monsters (drop sources plus 6 reference monsters), recipe material ids, outfit
+    XP flags. Gauntlet and Echo copies and Echo-boss drops are filtered out.
+  - DPS model ported from the Wiki DPS calculator's formulas: melee, ranged (ammo must fit: arrow tiers per bow,
+    bolts, javelins), magic (autocast spells by level, powered staves' built-in spells), void, the best potion and
+    the best prayer you have unlocked.
+  - Your best owned setup and its DPS per style, averaged over the reference monsters.
+  - Upgrades per style and per skill, ranked by gain per million gp (mains) or per hour (ironmen):
+    - mains: sell what the upgrade makes redundant (after GE tax, or alch when it pays more), then buy, use a coin
+      shop, or buy the missing part and make it;
+    - ironmen: expected kills × time per kill, coin shops, or recipes from parts you can get;
+    - ammo and thrown weapons are priced per stack; identical items appear once; untradeable items with no known
+      source are skipped.
+  - Tools: one suggestion per ladder (the best you can use); outfits by XP % per piece.
+  - Prices are RuneLite's own Wiki prices, read at most every 15 minutes; prayer unlocks are read from varbits (the
+    Piety one is an assumption still to check in game).
+  - A 1,000-item bank with upgrades is analysed in about 22 ms (main) and 15 ms (ironman).
+  - DPS is checked against hand-worked cases, not yet side by side with the live calculator on 20 setups.

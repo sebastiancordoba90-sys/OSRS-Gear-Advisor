@@ -2,6 +2,7 @@ package com.gearadvisor.ui;
 
 import com.gearadvisor.data.GearItem;
 import com.gearadvisor.engine.Analysis;
+import com.gearadvisor.engine.Upgrade;
 import java.awt.Font;
 import java.util.List;
 import javax.swing.BorderFactory;
@@ -12,12 +13,14 @@ import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.PluginPanel;
 
 /**
- * The side panel: items you could get rid of, then your gear by slot with its progression tier. Phase 4 replaces this
+ * The side panel: your best owned setup per combat style, the upgrades worth making per style and skill with their full
+ * path and cost, items you could get rid of, then your gear by slot with its progression tier. Phase 4 replaces this
  * with tabs (gear, upgrades, sell, settings) and a bank overlay.
  */
 public final class GearPanel extends PluginPanel
 {
 	private static final String GREY = "#9a9a9a";
+	private static final String GAIN = "#7fc97f";
 	private final JLabel status = new JLabel("Open your bank to scan your gear.");
 	private final JPanel list = new JPanel();
 
@@ -36,9 +39,41 @@ public final class GearPanel extends PluginPanel
 	{
 		status.setText("<html>" + a.player.account + " · " + a.gearCount() + " gear items"
 			+ (bankSeen ? "" : " (open your bank to include it)")
-			+ (a.player.levelsKnown() ? "" : "<br>Waiting for your levels before suggesting sales.")
+			+ (a.player.levelsKnown() ? "" : "<br>Waiting for your levels before suggesting sales and upgrades.")
 			+ "<br><font color='" + GREY + "'>Wiki data " + generated + " · " + datasetSize + " items known</font></html>");
 		list.removeAll();
+		if (!a.setups.isEmpty())
+		{
+			header("Your best setups");
+			for (Analysis.Setup st : a.setups)
+			{
+				StringBuilder items = new StringBuilder();
+				for (GearItem g : st.items)
+				{
+					items.append(items.length() == 0 ? "" : ", ").append(escape(g.name));
+				}
+				row(String.format("%s · %.2f DPS", st.style, st.dps), escape(st.prayer) + (items.length() == 0 ? ""
+					: "<br>" + items), "Average DPS over the reference monsters, with your best potion and prayer");
+			}
+		}
+		a.upgrades.forEach((group, ups) ->
+		{
+			if (ups.isEmpty())
+			{
+				return;
+			}
+			header("Upgrades · " + group);
+			for (Upgrade u : ups)
+			{
+				StringBuilder path = new StringBuilder(escape(u.costLabel()));
+				for (Upgrade.Step step : u.steps)
+				{
+					path.append("<br>· ").append(escape(step.toString()));
+				}
+				row(escape(u.target.name) + " <font color='" + GAIN + "'>" + escape(u.gainLabel) + "</font>",
+					path.toString(), tooltip(u.target));
+			}
+		});
 		if (!a.redundant.isEmpty())
 		{
 			header("Could get rid of (" + a.redundant.size() + ")");

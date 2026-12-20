@@ -194,7 +194,7 @@ public class EngineTest
 
 	private static Engine synthetic(String... items) throws IOException
 	{
-		String json = "{\"version\":2,\"items\":[" + String.join(",", items) + "]}";
+		String json = "{\"version\":3,\"items\":[" + String.join(",", items) + "]}";
 		return new Engine(Dataset.read(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8))));
 	}
 
@@ -255,15 +255,10 @@ public class EngineTest
 			q[i] = 1;
 		}
 		PlayerState p = new PlayerState(AccountType.MAIN, levels(99));
-		for (int i = 0; i < 5; i++)
-		{
-			engine.analyse(p, ids, q, Collections.emptySet());   // warm up the JIT, as a long session would
-		}
-		long t0 = System.nanoTime();
+		double ms = UpgradesTest.medianMs(() -> engine.analyse(p, ids, q, Collections.emptySet()));
 		Analysis a = engine.analyse(p, ids, q, Collections.emptySet());
-		long ms = (System.nanoTime() - t0) / 1_000_000;
-		System.out.println("Analysis of " + a.gearCount() + " items: " + ms + " ms, " + a.redundant.size()
-			+ " redundant");
+		System.out.printf("Analysis of %d items: %.1f ms (median), %d redundant%n", a.gearCount(), ms,
+			a.redundant.size());
 		assertTrue("analysis took " + ms + " ms", ms < 50);
 	}
 

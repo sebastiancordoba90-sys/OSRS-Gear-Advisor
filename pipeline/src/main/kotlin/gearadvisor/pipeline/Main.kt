@@ -26,7 +26,9 @@ fun main(args: Array<String>) {
     val wiki = WikiClient(Path.of(System.getProperty("gearadvisor.cache", "pipeline/build/wiki-cache")), refresh = refresh)
 
     // 1. Items and their stats
-    val base = join(wiki.bucket("infobox_bonuses", BONUS_FIELDS), wiki.bucket("infobox_item", ITEM_FIELDS))
+    val itemRows = wiki.bucket("infobox_item", ITEM_FIELDS)
+    val base = join(wiki.bucket("infobox_bonuses", BONUS_FIELDS), itemRows)
+    val idByName = materialIds(itemRows)
     val pages = base.map { it.page }.distinct()
     val byName = HashMap<String, String>()
     base.forEach { byName.putIfAbsent(it.page.lowercase(), it.page) }
@@ -50,6 +52,7 @@ fun main(args: Array<String>) {
 
     // 3. Where items come from
     val drops = dropSources(wiki.bucket("dropsline", listOf("page_name", "item_name", "drop_json")))
+        .mapValues { (_, l) -> l.filter { s -> s.from == null || !OTHER_MODE.containsMatchIn(s.from) } }
     val shops = shopSources(wiki.bucket("storeline", listOf("page_name", "sold_by", "sold_item", "store_currency", "sold_item_json")))
     val makes = makeSources(wiki.bucket("recipe", listOf("page_name", "production_json")))
     step(t0, wiki, "sources", "${drops.size} dropped, ${shops.size} sold, ${makes.size} made item names")
@@ -75,20 +78,28 @@ fun main(args: Array<String>) {
             makes[item.name] ?: makes[item.page].orEmpty(),
         )
         val tags = (curated.tags[item.page].orEmpty() + if (item.page in special) setOf("special") else emptySet()).sorted()
+        val withIds = src.map { s -> s.copy(mats = s.mats?.map { m -> m.copy(id = idByName[m.n.lowercase()]) }) }
         item.copy(
             req = reqs[item.page], quests = quests[item.page],
-            src = src.ifEmpty { null }, tags = tags.ifEmpty { null },
+            src = withIds.ifEmpty { null }, tags = tags.ifEmpty { null },
         )
     }
     val allLadders = ladders + curated.ladders
 
-    val problems = curated.problems + check(items, allLadders, previousCount(out))
+    // 6. Monsters: the reference set for DPS, and every monster a kept drop source names (ironman time to kill)
+    val table = loadMonsterTable(Path.of("pipeline/curated"))
+    val wanted = items.flatMap { it.src.orEmpty() }.filter { it.t == "drop" }.mapNotNull { it.from }.toSet() + table.reference
+    val monsters = pickMonsters(wiki.bucket("infobox_monster", MONSTER_FIELDS), wanted, table.reference.toSet())
+    step(t0, wiki, "monsters", "${monsters.size} monsters (${monsters.count { it.ref }}/${table.reference.size} reference) for ${wanted.size} names")
+
+    val problems = curated.problems + check(items, allLadders, previousCount(out)) +
+        table.reference.filter { r -> monsters.none { it.name == r && it.ref } }.map { "monsters.json: no infobox_monster row for '$it'" }
     report(items, allLadders)
     if (problems.isNotEmpty()) {
         System.err.println("\nNot written: ${problems.size} problem(s)\n  " + problems.joinToString("\n  "))
         exitProcess(1)
     }
-    writeDataset(out, items, allLadders)
+    writeDataset(out, items, allLadders, monsters)
     step(t0, wiki, "written", "$out (${Files.size(out) / 1024} KiB)")
 }
 
@@ -141,8 +152,8 @@ private fun report(items: List<Item>, ladders: List<Ladder>) {
     println("  ladders        " + ladders.joinToString("  ") { "${it.key} ${it.pages.size}" })
 }
 
-/** One item, then one ladder, per line so a Wiki change shows up as a readable diff in git. */
-fun writeDataset(out: Path, items: List<Item>, ladders: List<Ladder>) {
+/** One item, ladder or monster so a Wiki change shows up as a readable diff in git. */
+fun writeDataset(out: Path, items: List<Item>, ladders: List<Ladder>, monsters: List<Monster>) {
     val json = Json { encodeDefaults = false }
     Files.createDirectories(out.toAbsolutePath().parent)
     val tmp = out.resolveSibling(out.fileName.toString() + ".tmp")
@@ -152,6 +163,8 @@ fun writeDataset(out: Path, items: List<Item>, ladders: List<Ladder>) {
         items.forEachIndexed { i, item -> w.write(json.encodeToString(item)); w.write(if (i < items.size - 1) ",\n" else "\n") }
         w.write("],\"ladders\":[\n")
         ladders.forEachIndexed { i, l -> w.write(json.encodeToString(l)); w.write(if (i < ladders.size - 1) ",\n" else "\n") }
+        w.write("],\"monsters\":[\n")
+        monsters.forEachIndexed { i, m -> w.write(json.encodeToString(m)); w.write(if (i < monsters.size - 1) ",\n" else "\n") }
         w.write("]}\n")
     }
     Files.move(tmp, out, java.nio.file.StandardCopyOption.REPLACE_EXISTING)

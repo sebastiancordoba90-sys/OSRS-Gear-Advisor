@@ -9,10 +9,18 @@ public final class PlayerState
 {
 	public final AccountType account;
 	private final byte[] levels;   // Skills.NAMES order; null until the game has sent your stats
+	/** Combat.PIETY, RIGOUR, AUGURY, DEADEYE, MYSTIC_VIGOUR bits: prayers you have unlocked. */
+	public final int unlocks;
 
 	public PlayerState(AccountType account, int[] levels)
 	{
+		this(account, levels, 0);
+	}
+
+	public PlayerState(AccountType account, int[] levels, int unlocks)
+	{
 		this.account = account;
+		this.unlocks = unlocks;
 		if (levels == null)
 		{
 			this.levels = null;

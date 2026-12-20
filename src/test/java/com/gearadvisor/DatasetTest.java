@@ -27,7 +27,7 @@ public class DatasetTest
 	@Test
 	public void readsTheContractFields() throws IOException
 	{
-		Dataset ds = parse("{\"version\":2,\"generated\":\"2026-12-19\",\"future\":{\"x\":1},\"items\":["
+		Dataset ds = parse("{\"version\":3,\"generated\":\"2026-12-19\",\"future\":{\"x\":1},\"items\":["
 			+ "{\"id\":4151,\"name\":\"Abyssal whip\",\"page\":\"Abyssal whip\",\"slot\":\"weapon\",\"atk\":[0,82,0,0,0],"
 			+ "\"def\":[0,0,0,0,0],\"str\":82,\"rstr\":0,\"mdmg\":0.0,\"prayer\":0,\"speed\":4,\"range\":1,"
 			+ "\"style\":\"Whip\",\"tradeable\":true,\"members\":true,\"buyLimit\":70,\"newField\":[1,2]},"
@@ -48,7 +48,7 @@ public class DatasetTest
 	@Test
 	public void readsRequirementsSourcesTagsAndLadders() throws IOException
 	{
-		Dataset ds = parse("{\"version\":2,\"items\":["
+		Dataset ds = parse("{\"version\":3,\"items\":["
 			+ "{\"id\":4151,\"name\":\"Abyssal whip\",\"slot\":\"weapon\",\"atk\":[0,82,0,0,0],\"def\":[0,0,0,0,0],"
 			+ "\"str\":82,\"rstr\":0,\"mdmg\":0.0,\"prayer\":0,\"tradeable\":true,\"members\":true,"
 			+ "\"req\":{\"Attack\":70,\"Sorcery\":50},\"quests\":[\"Ghosts Ahoy\"],\"tags\":[\"special\"],"

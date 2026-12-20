@@ -1,5 +1,5 @@
 {
-  "_about": "Skilling gear the Wiki has no structured table for. Tools are ranked by the level their skill needs; outfits are tagged by skill. Every page and pattern must match an item in the dataset or the pipeline stops.",
+  "_about": "Skilling gear the Wiki has no structured table for. Tools are ranked by the level their skill needs; outfits are tagged by skill, and xp marks the outfits with the standard XP bonus (0.4% hat, 0.8% top, 0.6% legs, 0.2% boots, 0.5% set: 2.5% in all). Every page and pattern must match an item in the dataset or the pipeline stops.",
   "tools": [
     {"skill": "Mining", "tool": "pickaxe", "match": "pickaxe", "wiki": "Pickaxe", "level1": ["Bronze pickaxe", "Iron pickaxe"]},
     {"skill": "Woodcutting", "tool": "axe", "match": "(^|\\s)axe\\b", "exclude": "battleaxe|felling|pickaxe|greataxe", "wiki": "Axe"},
@@ -7,14 +7,14 @@
     {"skill": "Fishing", "tool": "harpoon", "match": "harpoon", "wiki": "Harpoon"}
   ],
   "outfits": [
-    {"skill": "Mining", "name": "Prospector kit", "wiki": "Prospector kit", "pieces": ["Prospector helmet", "Prospector jacket", "Prospector legs", "Prospector boots"]},
-    {"skill": "Mining", "name": "Golden prospector kit", "wiki": "Golden prospector kit", "match": ["^Golden prospector"]},
-    {"skill": "Fishing", "name": "Angler outfit", "wiki": "Angler outfit", "pieces": ["Angler hat", "Angler top", "Angler waders", "Angler boots"]},
-    {"skill": "Fishing", "name": "Spirit angler outfit", "wiki": "Spirit angler outfit", "match": ["^Spirit angler"]},
-    {"skill": "Woodcutting", "name": "Lumberjack outfit", "wiki": "Lumberjack outfit", "pieces": ["Lumberjack hat", "Lumberjack top", "Lumberjack legs", "Lumberjack boots"]},
-    {"skill": "Firemaking", "name": "Pyromancer outfit", "wiki": "Pyromancer outfit", "pieces": ["Pyromancer hood", "Pyromancer garb", "Pyromancer robe", "Pyromancer boots"]},
-    {"skill": "Farming", "name": "Farmer's outfit", "wiki": "Farmer's outfit", "pieces": ["Farmer's strawhat", "Farmer's jacket", "Farmer's boro trousers", "Farmer's boots"]},
-    {"skill": "Construction", "name": "Carpenter's outfit", "wiki": "Carpenter's outfit", "pieces": ["Carpenter's helmet", "Carpenter's shirt", "Carpenter's trousers", "Carpenter's boots"]},
+    {"skill": "Mining", "name": "Prospector kit", "wiki": "Prospector kit", "xp": true, "pieces": ["Prospector helmet", "Prospector jacket", "Prospector legs", "Prospector boots"]},
+    {"skill": "Mining", "name": "Golden prospector kit", "wiki": "Golden prospector kit", "xp": true, "match": ["^Golden prospector"]},
+    {"skill": "Fishing", "name": "Angler outfit", "wiki": "Angler outfit", "xp": true, "pieces": ["Angler hat", "Angler top", "Angler waders", "Angler boots"]},
+    {"skill": "Fishing", "name": "Spirit angler outfit", "wiki": "Spirit angler outfit", "xp": true, "match": ["^Spirit angler"]},
+    {"skill": "Woodcutting", "name": "Lumberjack outfit", "wiki": "Lumberjack outfit", "xp": true, "pieces": ["Lumberjack hat", "Lumberjack top", "Lumberjack legs", "Lumberjack boots"]},
+    {"skill": "Firemaking", "name": "Pyromancer outfit", "wiki": "Pyromancer outfit", "xp": true, "pieces": ["Pyromancer hood", "Pyromancer garb", "Pyromancer robe", "Pyromancer boots"]},
+    {"skill": "Farming", "name": "Farmer's outfit", "wiki": "Farmer's outfit", "xp": true, "pieces": ["Farmer's strawhat", "Farmer's jacket", "Farmer's boro trousers", "Farmer's boots"]},
+    {"skill": "Construction", "name": "Carpenter's outfit", "wiki": "Carpenter's outfit", "xp": true, "pieces": ["Carpenter's helmet", "Carpenter's shirt", "Carpenter's trousers", "Carpenter's boots"]},
     {"skill": "Prayer", "name": "Zealot's robes", "wiki": "Zealot's robes", "pieces": ["Zealot's helm", "Zealot's robe top", "Zealot's robe bottom", "Zealot's boots"]},
     {"skill": "Smithing", "name": "Smiths' uniform", "wiki": "Smiths' uniform", "pieces": ["Smiths tunic", "Smiths trousers", "Smiths boots", "Smiths gloves"]},
     {"skill": "Thieving", "name": "Rogue equipment", "wiki": "Rogue equipment", "pieces": ["Rogue mask", "Rogue top", "Rogue trousers", "Rogue gloves", "Rogue boots"]},

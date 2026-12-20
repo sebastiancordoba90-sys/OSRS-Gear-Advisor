@@ -16,12 +16,40 @@ public final class Analysis
 	/** Items that would be redundant but are kept, with the reason: "Used to make Avernic defender". */
 	public final List<Suggestion> kept;
 
-	Analysis(PlayerState player, Map<Slot, List<Owned>> gear, List<Suggestion> redundant, List<Suggestion> kept)
+	/** Your best owned set per combat style (Melee, Ranged, Magic) and its DPS. Empty while levels are unknown. */
+	public final List<Setup> setups;
+	/**
+	 * Upgrades per group ("Melee", "Ranged", "Magic", then skills A–Z), best bang for buck first, then up to two with
+	 * no known cost. Empty while levels are unknown.
+	 */
+	public final Map<String, List<Upgrade>> upgrades;
+
+	Analysis(PlayerState player, Map<Slot, List<Owned>> gear, List<Suggestion> redundant, List<Suggestion> kept,
+		List<Setup> setups, Map<String, List<Upgrade>> upgrades)
 	{
 		this.player = player;
 		this.gear = gear;
 		this.redundant = redundant;
 		this.kept = kept;
+		this.setups = setups;
+		this.upgrades = upgrades;
+	}
+
+	/** "Melee: 5.7 DPS (Piety): Abyssal whip, Dragon defender, ..." */
+	public static final class Setup
+	{
+		public final String style;
+		public final double dps;          // average over the reference monsters
+		public final List<GearItem> items;
+		public final String prayer;
+
+		Setup(String style, double dps, List<GearItem> items, String prayer)
+		{
+			this.style = style;
+			this.dps = dps;
+			this.items = items;
+			this.prayer = prayer;
+		}
 	}
 
 	public int gearCount()

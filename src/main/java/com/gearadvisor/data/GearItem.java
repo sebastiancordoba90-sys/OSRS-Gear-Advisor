@@ -20,6 +20,7 @@ public final class GearItem
 	public final String style;      // weapon category (Whip, Bow, Staff, ...), interned
 	public final boolean tradeable, members;
 	public final int buyLimit;
+	public final int alch;          // high alchemy value in coins (0 when it can't be alched)
 	public final byte[] reqSkills;  // requirement skills, indexes into Skills.NAMES
 	public final byte[] reqLevels;  // parallel to reqSkills
 	public final String[] quests;   // quests tied to wearing or obtaining it (interned)
@@ -44,6 +45,7 @@ public final class GearItem
 		this.tradeable = b.tradeable;
 		this.members = b.members;
 		this.buyLimit = b.buyLimit;
+		this.alch = b.alch;
 		this.reqSkills = b.reqSkills;
 		this.reqLevels = b.reqLevels;
 		this.quests = b.quests;
@@ -90,7 +92,7 @@ public final class GearItem
 	/** Collects fields while the dataset is read. */
 	static final class Builder
 	{
-		int id = -1, str, rstr, prayer, speed, range, buyLimit;
+		int id = -1, str, rstr, prayer, speed, range, buyLimit, alch;
 		String name = "", page, style = "";
 		Slot slot = Slot.OTHER;
 		short[] atk = new short[5], def = new short[5];

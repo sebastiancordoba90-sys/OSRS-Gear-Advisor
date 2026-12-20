@@ -39,13 +39,18 @@ Inspiration: `../OSRS Market Helper` (Titan); this project shares no code with i
 | Drops, shops, recipes | `Sources.kt` |
 | Ladders: guides, recommended equipment, Bradley–Terry, style/slot fit | `Progression.kt` |
 | Curated tables (effects, outfits, tools, metal tiers) | `pipeline/curated/*.json`, loaded and validated in `Curated.kt` |
-| Item, stat and varbit events, debounce, analysis trigger | `src/main/java/com/gearadvisor/GearAdvisorPlugin.java` |
+| Item, stat and varbit events, debounce, analysis trigger, price and prayer-unlock snapshot (client thread, ≤ every 15 min) | `src/main/java/com/gearadvisor/GearAdvisorPlugin.java` |
 | Settings (account mode override) | `GearAdvisorConfig.java` |
 | Owned gear grouping | `data/OwnedGear.java` |
 | Purposes and "at least as good" rules (one place) | `engine/Roles.java` |
-| Redundancy, kept-for-building, tier tags, indexes | `engine/Engine.java` |
+| Redundancy, kept-for-building, tier tags, indexes, ids that need a price | `engine/Engine.java` |
+| DPS formulas (melee, ranged, magic, powered staves, void, ammo fit) | `engine/Dps.java`; levels, potions, prayers and unlocks in `engine/Combat.java` |
+| Best owned set per style | `engine/Loadouts.java` |
+| Upgrade candidates, cost paths (GE, shop, make, drop effort), stacks, ranking | `engine/Upgrades.java`; one result in `Upgrade.java`; price snapshot in `Prices.java` |
+| Reference monsters | `pipeline/curated/monsters.json`, read by `Monsters.kt`; `data/Monster.java` |
 | Account mode, levels, disposal | `engine/AccountType.java`, `PlayerState.java`, `Disposal.java` |
 | Engine fixture banks (every account mode) | `src/test/java/com/gearadvisor/engine/EngineTest.java` |
+| DPS hand-worked cases; upgrade paths with made-up prices | `DpsTest.java`, `UpgradesTest.java` |
 | Side panel | `ui/GearPanel.java` |
 | The bundled dataset | `src/main/resources/com/gearadvisor/dataset.json` (written by the pipeline; never edit by hand) |
 | Hub manifest | `runelite-plugin.properties` |

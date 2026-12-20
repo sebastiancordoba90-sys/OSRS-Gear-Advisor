@@ -16,6 +16,8 @@ data class Tool(
 data class Outfit(
     val skill: String, val name: String, val wiki: String,
     val pieces: List<String> = emptyList(), val match: List<String> = emptyList(),
+    /** The standard skilling-outfit XP bonus: 0.4% hat, 0.8% top, 0.6% legs, 0.2% boots, plus 0.5% for the set. */
+    val xp: Boolean = false,
 )
 
 @Serializable
@@ -104,8 +106,9 @@ fun applyCurated(items: List<Item>, reqs: Map<String, Map<String, Int>>, skillin
     }
     for (o in skilling.outfits) {
         val t = "outfit:${o.skill}"
-        for (piece in o.pieces) byLower[piece.lowercase()]?.let { tag(it, t) } ?: run { problems += "skilling.json ${o.name}: no item '$piece'" }
-        for (p in o.match) matching(p).ifEmpty { problems += "skilling.json ${o.name}: pattern '$p' matches no item"; emptyList() }.forEach { tag(it, t) }
+        fun tagPiece(page: String) { tag(page, t); if (o.xp) tag(page, "xp:${o.skill}") }
+        for (piece in o.pieces) byLower[piece.lowercase()]?.let { tagPiece(it) } ?: run { problems += "skilling.json ${o.name}: no item '$piece'" }
+        for (p in o.match) matching(p).ifEmpty { problems += "skilling.json ${o.name}: pattern '$p' matches no item"; emptyList() }.forEach { tagPiece(it) }
     }
     val ladders = skilling.tools.mapNotNull { tool ->
         val ex = tool.exclude?.let { Regex(it, RegexOption.IGNORE_CASE) }

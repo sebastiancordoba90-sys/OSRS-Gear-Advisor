@@ -84,8 +84,8 @@ A boolean is present (as `""`) when true and absent when false. Rows join on `pa
 | Quests tied to an item | Quest links in requirement or reward sentences of the item's lead, matched against Bucket `quest` | ✅ 624 pages (a hint, not a strict requirement) |
 | Equip requirements (levels) | **No Bucket field holds them.** In order, each only filling gaps: (1) the item page's lead ("requires 70 [[Defence]] and [[Ranged]] to wear"), (2) the skills' "Level up table" pages, applied to an item when it is named directly or its own lead links the set, (3) a variant takes its base item's ("(g)", "(or)"), (4) `curated/requirements.json` metal-tier rule, used only while it agrees ≥ 90% with pages that state a level | ✅ 69% of items with combat stats. Most of the rest genuinely have none (ammo, amulets, capes). The pipeline lists the strongest items still without one so gaps can be checked by hand |
 | Passive effects, sets, target-specific gear | `curated/effects.json`: slayer task, undead, void, Barrows, obsidian, Inquisitor, crystal, teleport jewellery, dragon/demon/kalphite/leafy/vampyre weapons, tank. Special-attack weapons are tagged automatically from the "special" ladders | ✅ 716 items tagged |
-| Skilling gains (tool speed, outfit XP %, …) | Numbers from the Wiki pages each curated row cites | Phase 3, when gains are ranked |
-| General reference monsters for DPS, and ironman time to kill | Bucket `infobox_monster` (hitpoints, defence, combat level) | Phase 3 |
+| Skilling gains (tool speed, outfit XP %, …) | Numbers from the Wiki pages each curated row cites | ✅ Outfit pieces by XP % (the standard 0.4/0.8/0.6/0.2 % + 0.5 % set bonus; `xp` flag in `skilling.json`, 8 outfits). Tools by level steps up their ladder, not by % speed (no clean Wiki source for per-tool speed) |
+| General reference monsters for DPS, and ironman time to kill | Bucket `infobox_monster` (hitpoints, defence and magic levels, the 7 defence bonuses, attributes) | ✅ 404 monsters (every drop source plus the 6 reference monsters in `curated/monsters.json`: Hill Giant, Fire giant, Ankou, Abyssal demon, General Graardor, Commander Zilyana) |
 
 **Ironman effort** comes from the data above and the DPS model: expected kills = 1 ÷ drop chance, and time per kill =
 the monster's hitpoints ÷ your DPS against it, plus a fixed allowance for banking and respawns. No hand-typed
@@ -124,8 +124,10 @@ is free, so the non-commercial term holds.
 - **Items:** bank, inventory and worn items, canonicalised (unnoted, placeholders resolved, qty > 0). This is done.
 - **Levels:** real skill levels, from `StatChanged` events (the real level, not the boosted one).
 - **Quests and diaries:** quest states (RuneLite `Quest` API) and achievement diary varbits. These decide which
-  unlocks are available, so they are read in Phase 3 with the upgrade paths. Phase 2 does not use them: the dataset's
-  quest list mixes "needed to wear" with "needed to obtain", and an item you already own has usually been obtained.
+  unlocks are available. **Still not read (moved to Phase 4):** the dataset's quest list mixes "needed to wear" with
+  "needed to obtain", so an upgrade path can't yet say "complete X first". Paths show the source instead.
+- **Prayer unlocks (Phase 3):** Rigour, Augury, Deadeye and Mystic Vigour from their unlock varbits; Piety from the
+  Knight Waves state varbit (3909) at 8 or more. That threshold is an **assumption**, still to be checked in game.
 - **Built (Phase 2):** levels come from `StatChanged`, the mode from the IRONMAN varbit (1777) with an "Account mode"
   setting to override it. Everything is forgotten at the login screen, because the next login may be another account.
   Ultimate ironmen are read from the inventory, worn items and looting bag. Until levels arrive, nothing is called
@@ -213,7 +215,8 @@ As built (Phase 2):
   - tools: place on the tool ladder.
 - **Weapons:**
   - A two-handed weapon never replaces a one-handed one.
-  - A slower weapon never counts as better until the Phase 3 DPS model can say so.
+  - A slower weapon never counts as better by stats alone (redundancy). Upgrades use the DPS model, which does weigh
+    speed.
   - Ranged and magic weapons are compared only within their category (bow, crossbow, thrown, staff, powered staff).
   - A replacement staff must save the same runes: elemental staves are matched by name, and combination staves count
     as both elements.
@@ -230,51 +233,61 @@ As built (Phase 2):
 
 ### 4.5 Upgrade paths and cost
 
-For each purpose where something better exists and you can use it now (or will after named requirements), the engine
-builds the cheapest path under your account's cost model.
+Built in Phase 3 (`engine/Upgrades.java`, `Upgrade.java`). For each combat style the engine finds your best owned set
+(greedy, two passes, per style only items with that role), then tries every item you don't own, can wear now and can
+obtain, in that set. Every candidate that adds at least 0.5% DPS gets a full path:
 
 **Main:**
 ```
-Sell  Rune scimitar           +18.5k   (GE, after 2% tax)
-Sell  Dragon scimitar         +58.1k
-Buy   Abyssal whip          −1.43m
-                            ───────
-Net cost                     1.35m    Gain: +11.8% melee DPS (slash, vs reference monsters)
+Sell  500 × Rune arrow (GE, after tax)   +147.0k
+Buy   500 × Amethyst arrow                −1000
+Profit +146.0k: the sales pay for it · +5.3% ranged DPS
 ```
-- **Proceeds:** items that become redundant once you own the target are sold at the instant-sell price, minus GE
-  tax (2%, capped at 5m per item, with the exempt list).
-- **Buy cost:** the cheaper of the finished item and its parts, from the `recipe` bucket. Examples: dragon defender +
-  avernic hilt, or a base item + ornament kit.
-- **Upgrades from what you own:** when the target is built from something you already have, the path is just the
-  missing part.
+- **Buy cost:** the cheapest of the GE price, a coin shop, or buying the parts you're missing and making it (the
+  recipe's materials, priced by id). Example: own a Dragon defender → "Buy Avernic defender hilt, Make Avernic
+  defender from your Dragon defender".
+- **Proceeds:** owned items the upgrade makes redundant (the same rules as section 4.4, never items on your keep-list),
+  sold on the GE after tax per item, or high-alched when that pays more. Whole stacks are sold.
+- **Stacks:** ammo and thrown weapons are priced for the stack you use (your largest owned stack in the slot, else 500).
+- **No gp path** (untradeable, no coin shop): the effort path below, else "Need X: from Shop for 300 Points".
 
 **Ironman:**
 ```
-Kill  Abyssal demons (Slayer 85)   ~512 kills for a whip (1/512)   ≈ 6.8 h at 75 kills/h
-Alch  Rune scimitar                +15.0k
-                                   Gain: +11.8% melee DPS · ≈ 6.8 h
+Kill  Smoke devil ×512 (1/512 drop)   ≈ 7.4 h
+Gain: +6.3% magic DPS
 ```
-- **Effort:** expected kills (1 ÷ drop rate) × time per kill from `effort.json`; shop purchases in gp or the shop's
-  currency; crafting in materials and their own sources (one level deep, then "you also need: …").
-- **Several sources:** the engine picks the fastest one you meet the requirements for, and lists the others.
-
-**Untradeable unlocks (both):** these show requirements and effort, e.g. "Complete Recipe for Disaster → buy from the
-RFD chest (130k)" or "Fire cape: TzHaar Fight Cave".
+- **Effort:** expected kills (1 ÷ drop chance) × (the monster's hitpoints ÷ your best DPS against it + 5 s). Coin
+  shops cost coins and no time. Recipes: parts you own, or can get the same way, one level deep.
+- **Not counted as effort:** implings (caught, not killed), drops of stacks (unknown amount per drop), minigame and
+  point shops (shown with their price in points, not ranked).
+- Items it makes redundant are alched.
 
 ### 4.6 Biggest bang for your buck
 
-The score is the gain divided by the cost: **gp** for mains, **hours** for ironmen. It is ranked per style and per
-skill.
+- **Score:** mains: gain per million gp net (free or profitable upgrades first, by gain, profit breaking ties);
+  ironmen: gain per hour (+0.05 h so a free shop item doesn't divide by zero).
+- **Per group:** the 5 best-scored, then the 2 biggest gains with no known cost. Items that do exactly the same (same
+  slot, same gain: a trimmed amulet and the plain one) appear once.
+- **Combat gain:** the DPS model below, averaged over the 6 reference monsters, with your real levels, the best potion
+  (super combat, ranging potion, magic potion) and the best prayer you have unlocked.
+- **Tools:** one entry per ladder: the best tool you can use, every version at that level competing on cost; gain in
+  level steps ("+2 tiers").
+- **Outfits:** each missing piece by its XP %, the last piece also by the set bonus.
 
-- **Combat gain:** DPS change using the standard OSRS formulas (effective level, max hit, attack roll vs defence roll,
-  attack speed).
-  - It runs with your real levels and an assumed setup: boosting potion and prayer, set in config (default: super
-    combat with Piety for melee, ranging potion with Rigour if unlocked, …).
-  - The DPS is averaged over the **general reference monsters**.
-  - Sets and passives come from `effects.json`.
-- **Skilling gain:** % faster XP, % more resources, or % XP bonus, from `skilling.json`.
-- **Result:** an "Upgrades" list per style and per skill. Mains get a budget box: coins plus the proceeds of
-  redundant items. Ironmen get a "time I want to spend" filter.
+**DPS model** (`engine/Dps.java`), ported from the OSRS Wiki DPS calculator's source (weirdgloop/osrs-dps-calc):
+effective levels with truncated prayer factors and stance bonuses, max hit, attack and defence rolls, the hit chance
+formula, attack speed (rapid −1). Ranged picks the NPC's light/standard/heavy defence by weapon; ammo must fit the
+weapon (bows fire arrows up to their tier, crossbows bolts, ballistae javelins). Magic covers the standard autocast
+spell by level and the built-in spells of powered staves (tridents, Sanguinesti, Tumeken's shadow, sceptres, warped
+sceptre, bone staff, crystal staff); magic damage %; void (melee, ranged, magic; elite ranged).
+
+**Validation, honestly:** the plan asked for "within 1% of the Wiki calculator on 20 setups". The calculator can't be
+run offline, so the formulas were ported from its source and checked against hand-worked cases (whip vs Hill Giant:
+max hit 29, attack roll 18,834, defence roll 2,240, DPS 5.682; Piety, powered staves, autocast tiers, ammo, void, hit
+chance with negative rolls). A side-by-side check of 20 setups in the live calculator is still to do, in Phase 4.
+**Not modelled:** special attacks, set effects other than void (Inquisitor, obsidian, crystal, Barrows), slayer
+helm and salve amulet, monster-specific weapons (dragon hunter, demonbane, keris), enchanted bolt effects, multi-hit
+weapons (scythe, dual macuahuitl), and Tumeken's shadow's raid bonus. These show their stats only.
 
 ---
 
@@ -312,11 +325,11 @@ note.
 | Budget | Target | Today |
 |---|---|---|
 | Plugin jar | < 1 MB | 220 KB |
-| Dataset and engine heap once loaded | < 8 MB (test fails above it) | ~2.3 MB |
+| Dataset and engine heap once loaded | < 8 MB (test fails above it) | ~2.6 MB |
 | Dataset load | < 1 s (test fails above it) | 63 ms, plus 9 ms to build the engine indexes |
-| Analysis of a full bank (~1,000 items) | < 50 ms, off the client thread (test fails above it) | 16 ms |
+| Analysis of a full bank (~1,000 items) | < 50 ms, off the client thread (test fails above it) | ~22 ms main, ~15 ms ironman, with upgrades (median of 9 warm runs) |
 | Work when nothing changes | **none**: no polling, no timers | ✅ |
-| Network by default | none | ✅ |
+| Network by default | none: prices are RuneLite's own, read on the client thread at most every 15 min | ✅ |
 | Disk writes | RuneLite config only (keep-list, settings) | ✅ |
 
 How it stays small:
@@ -343,8 +356,7 @@ OSRS Gear Advisor/                 (repo root = the plugin, as the Plugin Hub ex
 │  ├─ GearAdvisorPlugin.java       events → debounce → analyse → panel
 │  ├─ data/                        Dataset, GearItem, Source, Ladder, Skills, Slot, OwnedGear
 │  ├─ engine/                      Engine, Roles (purposes + comparisons), PlayerState, AccountType, TierTag,
-│  │                               Disposal, Analysis; (phase 3) paths, dps, value
-│  ├─ prices/                      (phase 3)
+│  │                               Disposal, Analysis; Combat, Dps, Loadouts (DPS model), Prices, Upgrades, Upgrade
 │  └─ ui/                          GearPanel, Icons, (phase 4) overlay
 ├─ src/main/resources/com/gearadvisor/dataset.json   pipeline output, one item per line
 ├─ src/test/java/com/gearadvisor/  unit tests + GearAdvisorLauncher (dev client)
@@ -363,8 +375,8 @@ OSRS Gear Advisor/                 (repo root = the plugin, as the Plugin Hub ex
 | **0** ✅ | Repo in Plugin Hub layout, both builds, Wiki client, dataset v1 (stats + item flags), plugin that recognises your gear by slot | `gradlew build` green, panel lists your bank gear |
 | **1** ✅ | Full dataset v2: requirements, quests, acquisition sources, progression tiers and ladders, curated effects, outfits and tool ladders. A coverage report and self-checks | Every curated row cites a Wiki page and matches real items; spot checks of requirements and ladders correct |
 | **2** ✅ | Engine: account type, player state, purpose groups, ladders, tier tags, redundancy rules | Fixture banks (early, mid, late, skiller; main and each ironman mode) give the expected tags and suggestions |
-| **3** | Prices, upgrade paths with cost (gp and effort), DPS model, skilling gains, bang-for-buck ranking | DPS matches the Wiki DPS calculator within 1% on 20 reference setups |
-| **4** | UI: four tabs, bank overlay, keep-list, config with the network warning | Usable end to end in the dev client, on a main and an ironman |
+| **3** ✅ | Prices, upgrade paths with cost (gp and effort), DPS model, skilling gains, bang-for-buck ranking | DPS matches the Wiki DPS calculator within 1% on 20 reference setups. **Partly met:** formulas ported from the calculator's source and checked on hand-worked cases; the 20-setup side-by-side moves to Phase 4 (section 4.6) |
+| **4** | UI: four tabs, bank overlay, keep-list, config with the network warning; quest-aware paths; the 20-setup DPS check | Usable end to end in the dev client, on a main and an ironman |
 | **5** | Release: icon, README screenshots, Hub rules self-review, repo made public, PR to runelite/plugin-hub | The PR is merged |
 | **6** | After release: data refresh routine (pipeline run, diff summary, Hub update PR), performance pass against section 7 | Budgets green; a refresh is one command and one PR |
 

@@ -16,11 +16,12 @@ public final class Source
 	public final String currency;   // shop currency (interned): Coins, Tokkul, ...
 	public final String[] materials;
 	public final short[] quantities;
+	public final int[] materialIds;  // parallel to materials; 0 when the Wiki gave no id
 	public final byte[] skills;     // indexes into Skills.NAMES
 	public final byte[] levels;
 
 	Source(Type type, String from, float chance, short level, int price, String currency, String[] materials,
-		short[] quantities, byte[] skills, byte[] levels)
+		short[] quantities, int[] materialIds, byte[] skills, byte[] levels)
 	{
 		this.type = type;
 		this.from = from;
@@ -30,6 +31,7 @@ public final class Source
 		this.currency = currency;
 		this.materials = materials;
 		this.quantities = quantities;
+		this.materialIds = materialIds;
 		this.skills = skills;
 		this.levels = levels;
 	}

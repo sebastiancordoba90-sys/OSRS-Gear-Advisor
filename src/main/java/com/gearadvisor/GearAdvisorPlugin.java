@@ -4,8 +4,10 @@ import com.gearadvisor.data.Dataset;
 import com.gearadvisor.data.Skills;
 import com.gearadvisor.engine.AccountType;
 import com.gearadvisor.engine.Analysis;
+import com.gearadvisor.engine.Combat;
 import com.gearadvisor.engine.Engine;
 import com.gearadvisor.engine.PlayerState;
+import com.gearadvisor.engine.Prices;
 import com.gearadvisor.ui.GearPanel;
 import com.gearadvisor.ui.Icons;
 import com.google.inject.Provides;
@@ -18,6 +20,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
+import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
 import net.runelite.api.events.GameStateChanged;
@@ -26,6 +29,7 @@ import net.runelite.api.events.StatChanged;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.VarbitID;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
@@ -38,9 +42,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Gear Advisor: tags the gear you own by progression tier and flags items made redundant by better ones you own (later
- * phases add upgrade paths with their buy/sell chain). It only reads game state: no clicking, no automation. Work
- * happens off the client thread, debounced, and only when your items, levels or settings change.
+ * Gear Advisor: tags the gear you own by progression tier, flags items made redundant by better ones you own, and ranks
+ * upgrades per combat style and skill with their full path and cost. It only reads game state: no clicking, no
+ * automation. Work happens off the client thread, debounced, and only when your items, levels or settings change.
+ * Prices are RuneLite's own (the Wiki real-time prices it already fetches): no extra network calls.
  */
 @PluginDescriptor(
 	name = "Gear Advisor",
@@ -52,7 +57,12 @@ public class GearAdvisorPlugin extends Plugin
 	private static final Logger log = LoggerFactory.getLogger(GearAdvisorPlugin.class);
 	private static final long DEBOUNCE_MS = 600;
 	private static final int[] WATCHED = {InventoryID.BANK, InventoryID.INV, InventoryID.WORN, InventoryID.LOOTING_BAG};
+	private static final long PRICES_MAX_AGE_MS = 15 * 60_000;
+	/** Assumed: Knight Waves training is complete (Piety and Chivalry unlocked) once its state varbit reaches this. */
+	private static final int KNIGHT_WAVES_DONE = 8;
 
+	@Inject private Client client;
+	@Inject private ClientThread clientThread;
 	@Inject private ItemManager itemManager;
 	@Inject private ClientToolbar clientToolbar;
 	@Inject private ScheduledExecutorService executor;
@@ -65,6 +75,13 @@ public class GearAdvisorPlugin extends Plugin
 	private volatile boolean levelsSeen;
 	private volatile int accountVarbit = -1;
 	private volatile Engine engine;
+	/** GE prices for the dataset's tradeables and materials, read on the client thread; NONE until the first read. */
+	private volatile Prices prices = Prices.NONE;
+	private volatile long pricedAt;
+	private volatile boolean snapshotQueued;
+	/** Prayer unlocks (Combat.PIETY | RIGOUR | ...), read with the prices. */
+	private volatile int unlocks;
+	private volatile boolean unlocksRead;
 	private ScheduledFuture<?> pending;
 	private GearPanel panel;
 	private NavigationButton nav;
@@ -170,6 +187,8 @@ public class GearAdvisorPlugin extends Plugin
 		Arrays.fill(levels, 0);
 		levelsSeen = false;
 		accountVarbit = -1;
+		unlocks = 0;
+		unlocksRead = false;   // prices aren't per account, but unlocks are: read them again at the next login
 	}
 
 	private synchronized void schedule()
@@ -205,9 +224,11 @@ public class GearAdvisorPlugin extends Plugin
 				System.arraycopy(c[1], 0, qty, at, c[1].length);
 				at += c[0].length;
 			}
+			requestSnapshot(en);
 			AccountType account = accountType();
-			PlayerState player = levelsSeen ? new PlayerState(account, levels.clone()) : PlayerState.unknown(account);
-			Analysis result = en.analyse(player, ids, qty, Collections.emptySet());
+			PlayerState player = levelsSeen ? new PlayerState(account, levels.clone(), unlocks)
+				: PlayerState.unknown(account);
+			Analysis result = en.analyse(player, ids, qty, Collections.emptySet(), prices);
 			boolean bankSeen = containers.containsKey(InventoryID.BANK) || !account.hasBank();
 			Dataset ds = en.dataset();
 			GearPanel p = panel;
@@ -220,6 +241,54 @@ public class GearAdvisorPlugin extends Plugin
 		{
 			log.warn("Gear Advisor analysis failed", ex);
 		}
+	}
+
+	/**
+	 * Reads GE prices and prayer unlocks on the client thread when they're missing or older than 15 minutes, then runs
+	 * the analysis again. A few thousand map lookups: well under a millisecond of client-thread time.
+	 */
+	private void requestSnapshot(Engine en)
+	{
+		boolean stale = System.currentTimeMillis() - pricedAt > PRICES_MAX_AGE_MS;
+		if ((!stale && unlocksRead) || snapshotQueued)
+		{
+			return;
+		}
+		snapshotQueued = true;
+		clientThread.invokeLater(() ->
+		{
+			try
+			{
+				if (client.getGameState() != GameState.LOGGED_IN)
+				{
+					return;
+				}
+				int u = 0;
+				u |= client.getVarbitValue(VarbitID.KR_KNIGHTWAVES_STATE) >= KNIGHT_WAVES_DONE ? Combat.PIETY : 0;
+				u |= client.getVarbitValue(VarbitID.PRAYER_RIGOUR_UNLOCKED) > 0 ? Combat.RIGOUR : 0;
+				u |= client.getVarbitValue(VarbitID.PRAYER_AUGURY_UNLOCKED) > 0 ? Combat.AUGURY : 0;
+				u |= client.getVarbitValue(VarbitID.PRAYER_DEADEYE_UNLOCKED) > 0 ? Combat.DEADEYE : 0;
+				u |= client.getVarbitValue(VarbitID.PRAYER_MYSTIC_VIGOUR_UNLOCKED) > 0 ? Combat.MYSTIC_VIGOUR : 0;
+				unlocks = u;
+				unlocksRead = true;
+				if (System.currentTimeMillis() - pricedAt > PRICES_MAX_AGE_MS)
+				{
+					int[] ids = en.pricedIds();
+					int[] gp = new int[ids.length];
+					for (int i = 0; i < ids.length; i++)
+					{
+						gp[i] = (int) Math.min(itemManager.getItemPrice(ids[i]), Integer.MAX_VALUE);
+					}
+					prices = Prices.of(ids, gp, gp);   // one Wiki price per item: buy and sell alike until Phase 4
+					pricedAt = System.currentTimeMillis();
+				}
+				schedule();
+			}
+			finally
+			{
+				snapshotQueued = false;
+			}
+		});
 	}
 
 	private AccountType accountType()

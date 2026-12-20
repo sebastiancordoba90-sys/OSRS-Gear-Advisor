@@ -43,6 +43,7 @@ public final class Engine
 	private final Map<String, List<Rung>> rungs = new HashMap<>();          // page → its ladder places
 	private final Map<String, GearItem> byPage = new HashMap<>();           // ladder pages → an item, for estimates
 	private final Map<String, List<GearItem>> madeFrom = new HashMap<>();   // material name → gear made from it
+	private final Map<String, GearItem> byName = new HashMap<>();           // item name → item (recipe parts)
 
 	public Engine(Dataset ds)
 	{
@@ -60,6 +61,14 @@ public final class Engine
 			if (rungs.containsKey(item.page()))
 			{
 				byPage.putIfAbsent(item.page(), item);
+			}
+			if (item.name.equals(item.page()))
+			{
+				byName.put(item.name, item);
+			}
+			else
+			{
+				byName.putIfAbsent(item.name, item);
 			}
 			for (Source s : item.sources)
 			{
@@ -79,12 +88,56 @@ public final class Engine
 		return ds;
 	}
 
-	/**
-	 * @param ids  canonical item ids you own (bank, inventory, worn, looting bag); repeats are merged
-	 * @param qty  quantities, parallel to ids
-	 * @param keep names of items you chose to keep: never suggested
-	 */
+	/** Item ids an upgrade cost may need a GE price for: tradeable gear and recipe materials. Sorted, no repeats. */
+	public int[] pricedIds()
+	{
+		Set<Integer> ids = new HashSet<>();
+		for (int i = 0; i < ds.size(); i++)
+		{
+			GearItem g = ds.at(i);
+			if (g.tradeable)
+			{
+				ids.add(g.id);
+			}
+			for (Source s : g.sources)
+			{
+				for (int m : s.materialIds)
+				{
+					if (m > 0)
+					{
+						ids.add(m);
+					}
+				}
+			}
+		}
+		return ids.stream().mapToInt(Integer::intValue).sorted().toArray();
+	}
+
+	/** The item that stands for a ladder page (its first id), or null. */
+	GearItem itemOnPage(String page)
+	{
+		return byPage.get(page);
+	}
+
+	/** A gear item by name, preferring the one whose Wiki page has that name; null for non-gear (a recipe part). */
+	GearItem itemNamed(String name)
+	{
+		return byName.get(name);
+	}
+
+	/** An analysis without prices: tags and redundancy as usual; upgrade costs only from shops and effort. */
 	public Analysis analyse(PlayerState player, int[] ids, int[] qty, Set<String> keep)
+	{
+		return analyse(player, ids, qty, keep, Prices.NONE);
+	}
+
+	/**
+	 * @param ids    canonical item ids you own (bank, inventory, worn, looting bag); repeats are merged
+	 * @param qty    quantities, parallel to ids
+	 * @param keep   names of items you chose to keep: never suggested
+	 * @param prices GE prices for upgrade costs (mains)
+	 */
+	public Analysis analyse(PlayerState player, int[] ids, int[] qty, Set<String> keep, Prices prices)
 	{
 		Map<Slot, List<OwnedGear.Entry>> entries = OwnedGear.summarize(ds, ids, qty);
 		Map<Slot, List<Owned>> gear = new EnumMap<>(Slot.class);
@@ -111,9 +164,10 @@ public final class Engine
 			{
 				for (Owned a : group)
 				{
-					if (!keep.contains(a.item.name))
+					Suggestion s = keep.contains(a.item.name) ? null : judge(a, group, player, ownedPages);
+					if (s != null)
 					{
-						judge(a, group, player, ownedPages, redundant, kept);
+						(s.disposal != null ? redundant : kept).add(s);
 					}
 				}
 			}
@@ -121,8 +175,30 @@ public final class Engine
 		Comparator<Suggestion> order = Comparator.comparing((Suggestion s) -> s.item.slot).thenComparing(s -> s.item.name);
 		redundant.sort(order);
 		kept.sort(order);
+
+		List<Analysis.Setup> setups = Collections.emptyList();
+		Map<String, List<Upgrade>> upgrades = Collections.emptyMap();
+		if (player.levelsKnown())
+		{
+			Set<Integer> ownedIds = new HashSet<>();
+			for (int i = 0; i < ids.length; i++)
+			{
+				if (qty[i] > 0)
+				{
+					ownedIds.add(ids[i]);
+				}
+			}
+			Set<Integer> redundantIds = new HashSet<>();
+			for (Suggestion s : redundant)
+			{
+				redundantIds.add(s.item.id);
+			}
+			Upgrades u = new Upgrades(this, player, prices, ownedIds, bySlot, redundantIds, keep);
+			setups = Collections.unmodifiableList(u.setups());
+			upgrades = Collections.unmodifiableMap(u.run());
+		}
 		return new Analysis(player, Collections.unmodifiableMap(gear), Collections.unmodifiableList(redundant),
-			Collections.unmodifiableList(kept));
+			Collections.unmodifiableList(kept), setups, upgrades);
 	}
 
 	// ---- redundancy ------------------------------------------------------------------------------------------------
@@ -131,14 +207,34 @@ public final class Engine
 	 * a is redundant when, for every purpose it has, some other item you own and can wear is at least as good, one of
 	 * them is strictly better somewhere, and each of them carries every curated tag a has (set bonus, task bonus,
 	 * teleport, outfit...). Special-attack weapons are never redundant. An item still needed to make a better item you
-	 * don't have yet is kept.
+	 * don't have yet is kept. Returns the suggestion (a kept one has no disposal), or null when a stays.
 	 */
-	private void judge(Owned a, List<Owned> sameSlot, PlayerState player, Set<String> ownedPages,
-		List<Suggestion> redundant, List<Suggestion> kept)
+	/**
+	 * Whether adding g could change {@link #judge}'s verdict on a: g must be a candidate for a (wearable, tags allow it)
+	 * and at least as good for one of a's jobs; otherwise it never wins a comparison and the verdict stays. Cheap, so an
+	 * upgrade's retired items are found without judging the whole slot again for every upgrade.
+	 */
+	boolean couldRetire(GearItem g, Owned a, PlayerState player)
+	{
+		if (a.purposes.isEmpty() || a.item.hasTag("special") || !player.canWear(g) || !canReplace(g, a.item))
+		{
+			return false;
+		}
+		for (Purpose p : a.purposes)
+		{
+			if (Roles.compare(p, a.item, g, toolRank(p, a.item), toolRank(p, a.item, g)) >= 0)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	Suggestion judge(Owned a, List<Owned> sameSlot, PlayerState player, Set<String> ownedPages)
 	{
 		if (a.purposes.isEmpty() || a.item.hasTag("special"))
 		{
-			return;
+			return null;
 		}
 		List<Owned> candidates = new ArrayList<>();
 		for (Owned b : sameSlot)
@@ -150,7 +246,7 @@ public final class Engine
 		}
 		if (candidates.isEmpty())
 		{
-			return;
+			return null;
 		}
 		List<GearItem> by = new ArrayList<>(2);
 		boolean strict = false;
@@ -170,7 +266,7 @@ public final class Engine
 			}
 			if (bestCmp < 0)
 			{
-				return;
+				return null;
 			}
 			strict |= bestCmp > 0;
 			if (!by.contains(best))
@@ -180,15 +276,14 @@ public final class Engine
 		}
 		if (!strict)
 		{
-			return;
+			return null;
 		}
 		GearItem wanted = betterProduct(a, by, ownedPages);
 		if (wanted != null)
 		{
-			kept.add(new Suggestion(a.item, a.quantity, by, a.purposes, null, "Used to make " + wanted.page()));
-			return;
+			return new Suggestion(a.item, a.quantity, by, a.purposes, null, "Used to make " + wanted.page());
 		}
-		redundant.add(new Suggestion(a.item, a.quantity, by, a.purposes, Disposal.of(a.item, player.account), null));
+		return new Suggestion(a.item, a.quantity, by, a.purposes, Disposal.of(a.item, player.account), null);
 	}
 
 	/**

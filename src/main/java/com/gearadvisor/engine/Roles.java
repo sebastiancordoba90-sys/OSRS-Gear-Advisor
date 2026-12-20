@@ -41,6 +41,11 @@ final class Roles
 		return Math.max(i.atk[GearItem.STAB], Math.max(i.atk[GearItem.SLASH], i.atk[GearItem.CRUSH])) + i.str;
 	}
 
+	static boolean isRangedWeapon(GearItem i)
+	{
+		return (i.slot == Slot.WEAPON || i.slot == Slot.TWO_HANDED) && RANGED_WEAPONS.contains(i.style);
+	}
+
 	static double rangedScore(GearItem i)
 	{
 		return i.atk[GearItem.RANGED] + i.rstr;

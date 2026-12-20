@@ -25,19 +25,22 @@ import java.util.Map;
  */
 public final class Dataset
 {
-	public static final int VERSION = 2;
+	public static final int VERSION = 3;
 	private static final String RESOURCE = "/com/gearadvisor/dataset.json";
 	static final byte[] NO_BYTES = new byte[0];
 	static final short[] NO_SHORTS = new short[0];
+	static final int[] NO_INTS = new int[0];
 	static final String[] NO_STRINGS = new String[0];
 	static final Source[] NO_SOURCES = new Source[0];
 
 	private final int[] ids;
 	private final GearItem[] items;
 	private final Map<String, Ladder> ladders;
+	private final Map<String, Monster> monsters;
+	private final List<Monster> reference;
 	private final String generated;
 
-	private Dataset(GearItem[] items, Map<String, Ladder> ladders, String generated)
+	private Dataset(GearItem[] items, Map<String, Ladder> ladders, List<Monster> monsters, String generated)
 	{
 		Arrays.sort(items, Comparator.comparingInt(i -> i.id));
 		this.items = items;
@@ -47,6 +50,18 @@ public final class Dataset
 			ids[i] = items[i].id;
 		}
 		this.ladders = Collections.unmodifiableMap(ladders);
+		Map<String, Monster> byName = new HashMap<>();
+		List<Monster> ref = new ArrayList<>();
+		for (Monster m : monsters)
+		{
+			byName.put(m.name, m);
+			if (m.reference)
+			{
+				ref.add(m);
+			}
+		}
+		this.monsters = byName;
+		this.reference = Collections.unmodifiableList(ref);
 		this.generated = generated;
 	}
 
@@ -81,6 +96,18 @@ public final class Dataset
 	public Collection<Ladder> ladders()
 	{
 		return ladders.values();
+	}
+
+	/** A monster by Wiki page name (as drop sources name it), or null. */
+	public Monster monster(String name)
+	{
+		return monsters.get(name);
+	}
+
+	/** The general reference monsters combat upgrades are judged against. */
+	public List<Monster> referenceMonsters()
+	{
+		return reference;
 	}
 
 	public static Dataset loadBundled() throws IOException
@@ -123,6 +150,7 @@ public final class Dataset
 		{
 			List<GearItem> items = new ArrayList<>();
 			Map<String, Ladder> ladders = new LinkedHashMap<>();
+			List<Monster> monsters = new ArrayList<>();
 			String generated = "";
 			int version = -1;
 			r.beginObject();
@@ -148,6 +176,14 @@ public final class Dataset
 						}
 						r.endArray();
 						break;
+					case "monsters":
+						r.beginArray();
+						while (r.hasNext())
+						{
+							monsters.add(monster());
+						}
+						r.endArray();
+						break;
 					case "ladders":
 						r.beginArray();
 						while (r.hasNext())
@@ -166,7 +202,7 @@ public final class Dataset
 			{
 				throw new IOException("Dataset has no version, this plugin reads version " + VERSION);
 			}
-			return new Dataset(items.toArray(new GearItem[0]), ladders, generated);
+			return new Dataset(items.toArray(new GearItem[0]), ladders, monsters, generated);
 		}
 
 		private GearItem item() throws IOException
@@ -193,6 +229,7 @@ public final class Dataset
 					case "tradeable": b.tradeable = r.nextBoolean(); break;
 					case "members": b.members = r.nextBoolean(); break;
 					case "buyLimit": b.buyLimit = r.nextInt(); break;
+					case "alch": b.alch = r.nextInt(); break;
 					case "req":
 						byte[][] req = skillLevels();
 						b.reqSkills = req[0];
@@ -233,6 +270,7 @@ public final class Dataset
 			int level = 0, price = 0;
 			List<String> mats = new ArrayList<>(2);
 			List<Short> qty = new ArrayList<>(2);
+			List<Integer> ids = new ArrayList<>(2);
 			byte[][] skills = {NO_BYTES, NO_BYTES};
 			r.beginObject();
 			while (r.hasNext())
@@ -250,7 +288,7 @@ public final class Dataset
 					case "lvl": level = r.nextInt(); break;
 					case "gp": price = r.nextInt(); break;
 					case "cur": currency = str(); break;
-					case "mats": materials(mats, qty); break;
+					case "mats": materials(mats, qty, ids); break;
 					case "skills": skills = skillLevels(); break;
 					default: r.skipValue();
 				}
@@ -261,21 +299,23 @@ public final class Dataset
 				return null;
 			}
 			short[] q = qty.isEmpty() ? NO_SHORTS : new short[qty.size()];
+			int[] mid = ids.isEmpty() ? NO_INTS : new int[ids.size()];
 			for (int i = 0; i < q.length; i++)
 			{
 				q[i] = qty.get(i);
+				mid[i] = ids.get(i);
 			}
 			return new Source(type, from, chance, (short) level, price, currency,
-				mats.isEmpty() ? NO_STRINGS : mats.toArray(new String[0]), q, skills[0], skills[1]);
+				mats.isEmpty() ? NO_STRINGS : mats.toArray(new String[0]), q, mid, skills[0], skills[1]);
 		}
 
-		private void materials(List<String> names, List<Short> quantities) throws IOException
+		private void materials(List<String> names, List<Short> quantities, List<Integer> ids) throws IOException
 		{
 			r.beginArray();
 			while (r.hasNext())
 			{
 				String n = null;
-				int q = 1;
+				int q = 1, id = 0;
 				r.beginObject();
 				while (r.hasNext())
 				{
@@ -288,6 +328,10 @@ public final class Dataset
 					{
 						q = r.nextInt();
 					}
+					else if ("id".equals(k))
+					{
+						id = r.nextInt();
+					}
 					else
 					{
 						r.skipValue();
@@ -298,9 +342,36 @@ public final class Dataset
 				{
 					names.add(n);
 					quantities.add((short) Math.min(q, Short.MAX_VALUE));
+					ids.add(id);
 				}
 			}
 			r.endArray();
+		}
+
+		private Monster monster() throws IOException
+		{
+			String name = "";
+			int cb = 0, hp = 0;
+			short[] lvl = new short[2], def = new short[7];
+			String[] attr = NO_STRINGS;
+			boolean ref = false;
+			r.beginObject();
+			while (r.hasNext())
+			{
+				switch (r.nextName())
+				{
+					case "name": name = r.nextString(); break;
+					case "cb": cb = r.nextInt(); break;
+					case "hp": hp = r.nextInt(); break;
+					case "lvl": shorts(lvl); break;
+					case "def": shorts(def); break;
+					case "attr": attr = strings(); break;
+					case "ref": ref = r.nextBoolean(); break;
+					default: r.skipValue();
+				}
+			}
+			r.endObject();
+			return new Monster(name, cb, hp, lvl[0], lvl[1], def, attr, ref);
 		}
 
 		private Ladder ladder() throws IOException

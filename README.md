@@ -12,8 +12,10 @@ A RuneLite plugin that looks at the gear you own and tells you:
 The plugin only reads your items, levels and quest progress. It never clicks or automates anything. By default it
 makes no network requests: prices come from RuneLite's own Wiki price feed.
 
-> Status: early development (phase 2 of [docs/PLAN.md](docs/PLAN.md)). Today it tags the gear you own with its
-> progression tier and lists items made redundant by better ones you own. Upgrade paths and prices come next.
+> Status: early development (phase 3 of [docs/PLAN.md](docs/PLAN.md)). Today it tags the gear you own with its
+> progression tier, lists items made redundant by better ones you own, shows your best setup and DPS per combat style,
+> and ranks upgrades per style and skill with their full path and cost. The proper interface (tabs, bank overlay,
+> keep-list) comes next.
 
 ## For developers
 

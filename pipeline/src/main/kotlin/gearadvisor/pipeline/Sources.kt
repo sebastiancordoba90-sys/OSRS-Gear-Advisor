@@ -25,7 +25,8 @@ data class Source(
 )
 
 @Serializable
-data class Mat(val n: String, val q: Int = 1)
+/** A recipe material: name, quantity, and its item id (for prices and to see whether you own it). */
+data class Mat(val n: String, val q: Int = 1, val id: Int? = null)
 
 private val lenient = Json { ignoreUnknownKeys = true; isLenient = true }
 
