@@ -2,6 +2,9 @@ package com.gearadvisor;
 
 import com.gearadvisor.data.Dataset;
 import com.gearadvisor.data.GearItem;
+import com.gearadvisor.data.Ladder;
+import com.gearadvisor.data.Skills;
+import com.gearadvisor.data.Source;
 import com.gearadvisor.data.Slot;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -23,7 +26,7 @@ public class DatasetTest
 	@Test
 	public void readsTheContractFields() throws IOException
 	{
-		Dataset ds = parse("{\"version\":1,\"generated\":\"2026-12-19\",\"future\":{\"x\":1},\"items\":["
+		Dataset ds = parse("{\"version\":2,\"generated\":\"2026-12-19\",\"future\":{\"x\":1},\"items\":["
 			+ "{\"id\":4151,\"name\":\"Abyssal whip\",\"page\":\"Abyssal whip\",\"slot\":\"weapon\",\"atk\":[0,82,0,0,0],"
 			+ "\"def\":[0,0,0,0,0],\"str\":82,\"rstr\":0,\"mdmg\":0.0,\"prayer\":0,\"speed\":4,\"range\":1,"
 			+ "\"style\":\"Whip\",\"tradeable\":true,\"members\":true,\"buyLimit\":70,\"newField\":[1,2]},"
@@ -39,6 +42,37 @@ public class DatasetTest
 		assertEquals("Abyssal whip", whip.page());
 		assertEquals("Amulet of glory", ds.get(11978).page());
 		assertNull(ds.get(1));
+	}
+
+	@Test
+	public void readsRequirementsSourcesTagsAndLadders() throws IOException
+	{
+		Dataset ds = parse("{\"version\":2,\"items\":["
+			+ "{\"id\":4151,\"name\":\"Abyssal whip\",\"slot\":\"weapon\",\"atk\":[0,82,0,0,0],\"def\":[0,0,0,0,0],"
+			+ "\"str\":82,\"rstr\":0,\"mdmg\":0.0,\"prayer\":0,\"tradeable\":true,\"members\":true,"
+			+ "\"req\":{\"Attack\":70,\"Sorcery\":50},\"quests\":[\"Ghosts Ahoy\"],\"tags\":[\"special\"],"
+			+ "\"src\":[{\"t\":\"shop\",\"from\":\"Shop A\",\"gp\":120000,\"cur\":\"Coins\"},"
+			+ "{\"t\":\"make\",\"mats\":[{\"n\":\"Whip part\",\"q\":2}],\"skills\":{\"Crafting\":80}},"
+			+ "{\"t\":\"drop\",\"from\":\"Abyssal demon\",\"p\":0.001953125,\"lvl\":124},"
+			+ "{\"t\":\"raffle\",\"from\":\"Somewhere\"}]}],"
+			+ "\"ladders\":[{\"key\":\"melee/weapon\",\"pages\":[\"Rune scimitar\",\"Abyssal whip\"],\"tier\":[\"early\",null]}]}");
+		GearItem whip = ds.get(4151);
+		assertEquals(70, whip.requiredLevel(Skills.index("Attack")));
+		assertEquals(0, whip.requiredLevel(Skills.index("Defence")));
+		assertEquals(1, whip.reqSkills.length);             // an unknown skill is skipped
+		assertEquals("Ghosts Ahoy", whip.quests[0]);
+		assertTrue(whip.hasTag("special"));
+		assertEquals(3, whip.sources.length);               // an unknown source type is skipped
+		assertEquals(Source.Type.SHOP, whip.sources[0].type);
+		assertEquals(120000, whip.sources[0].price);
+		assertEquals("Whip part", whip.sources[1].materials[0]);
+		assertEquals(2, whip.sources[1].quantities[0]);
+		assertEquals(80, whip.sources[1].levels[0]);
+		assertEquals(1f / 512, whip.sources[2].chance, 1e-9);
+		Ladder melee = ds.ladder("melee/weapon");
+		assertEquals(1, melee.indexOf("Abyssal whip"));
+		assertEquals("early", melee.tier(0));
+		assertNull(melee.tier(1));
 	}
 
 	@Test(expected = IOException.class)
@@ -69,6 +103,13 @@ public class DatasetTest
 		assertEquals(82, whip.atk[GearItem.SLASH]);
 		assertTrue(whip.tradeable);
 		assertFalse(ds.get(7462).tradeable);   // Barrows gloves
+		assertEquals(70, whip.requiredLevel(Skills.index("Attack")));
+		assertTrue(whip.sources.length > 0);
+		Ladder melee = ds.ladder("melee/weapon");
+		assertNotNull(melee);
+		assertTrue(melee.indexOf("Abyssal whip") > melee.indexOf("Rune scimitar"));
+		assertNotNull(ds.ladder("skill:Mining/pickaxe"));
 		assertTrue("load took " + ms + " ms", ms < 1000);
+		assertTrue("dataset heap " + kib + " KiB is over the 8 MB budget", kib < 8 * 1024);
 	}
 }

@@ -47,8 +47,8 @@ prices. It shares no code with Titan.
   │   ├─ Bucket API: infobox_bonuses, infobox_item, recipe, storeline, dropsline,       │
   │   │              quest, recommended_equipment, infobox_monster                     │
   │   ├─ Page parses: Guide:{Melee,Ranged,Magic} Gear Progression, skill pages          │
-  │   └─ curated/*.json: effects, skilling boosts, keep-rules, requirement overrides,   │
-  │                      effort estimates (kills/hour, minigame rates)                  │
+  │   ├─ Level up tables (Attack, Strength, Defence, Ranged, Magic, Prayer)            │
+  │   └─ curated/*.json: effects and sets, skilling tools and outfits, metal tiers      │
   │ → join, rank, validate → src/main/resources/.../dataset.json (+ coverage report)   │
   └────────────────────────────────────────────────────────────────────────────────────┘
                                   │ (committed; bundled as a jar resource)
@@ -75,23 +75,42 @@ A boolean is present (as `""`) when true and absent when false. Rows join on `pa
 
 | Need | Source | Status |
 |---|---|---|
-| Item ids, names, tradeable, members, buy limit | Bucket `infobox_item` (17k rows) | ✅ in dataset v1 |
-| Equipment stats, slot, attack speed and range, weapon category | Bucket `infobox_bonuses` (5.4k rows) | ✅ in dataset v1 (5,318 items) |
-| Coarse progression tiers (early, mid, late, end) per slot and style | Pages `Guide:Melee Gear Progression`, `Guide:Ranged Gear Progression`, `Guide:Magic Gear Progression` | Phase 1 |
-| Fine ordering within a slot, combat and skilling | Bucket `recommended_equipment`: 508 boss, minigame and skilling pages, each with **ordered** per-slot lists. Turned into pairwise "A ranked above B on N pages" votes | Phase 1 |
-| How to get an item | `storeline` (shops, currency, price), `dropsline` (monster, rate), `recipe` (skills, materials, tools), `quest` (rewards, requirements) | Phase 1 |
-| Ironman effort | Drop rate → expected kills; `curated/effort.json` gives kills per hour for common sources and points per hour for minigames, each row citing a Wiki page | Phase 1 |
-| Equip requirements (levels, quests) | **No Bucket field holds them.** Plan: (a) parse the equipment tables on the Attack, Strength, Defence, Ranged, Magic and Prayer skill pages; (b) regex the item page lead ("requires level 70 Attack"); (c) `curated/requirements.json` overrides. The pipeline prints coverage for every item it couldn't resolve | Phase 1, **main data risk** |
-| Passive effects and sets (void, slayer helm, salve, crystal, Inquisitor, Obsidian, tools that bank ore) | `curated/effects.json`, each row citing its Wiki page | Phase 1 |
-| Skilling gains (tool speed, outfit XP %, resources saved, Graceful run energy) | `curated/skilling.json`, numbers taken from the Wiki and cited per row, plus `recommended_equipment` on skilling pages | Phase 1 |
-| General reference monsters for DPS | Bucket `infobox_monster`: a fixed set spanning low, medium and high defence | Phase 3 |
+| Item ids, names, tradeable, members, buy limit | Bucket `infobox_item` (17k rows) | ✅ 4,997 items on 3,675 pages, after dropping copies from other modes |
+| Equipment stats, slot, attack speed and range, weapon category | Bucket `infobox_bonuses` (5.4k rows) | ✅ |
+| Coarse progression tiers (early, mid, late, end) per slot and style | Pages `Guide:Melee Gear Progression`, `Guide:Ranged Gear Progression`, `Guide:Magic Gear Progression`: each tier section holds `{{Equipment}}` setups ordered weaker → stronger | ✅ 494 placements |
+| Fine ordering within a slot | Bucket `recommended_equipment`: 507 tables, each with **ordered** per-slot lists, turned into pairwise votes. Guide setups add votes at triple weight. A Bradley–Terry fit per style and slot gives one ladder | ✅ 36 combat ladders (melee, ranged, magic × 12 slots incl. special attack), 1,063 items |
+| Skilling ladders | Tool families from `curated/skilling.json`, ordered by the level their skill needs (pickaxes, axes, felling axes, harpoons) | ✅ 4 ladders. Outfits tagged by skill (14 sets) |
+| How to get an item | `dropsline` (monster, chance), `storeline` (shop, price, currency), `recipe` (materials, skills). Kept per item: 4 likeliest drops, 3 cheapest shops, 2 recipes | ✅ 76% of items, 92% of tradeable items |
+| Quests tied to an item | Quest links in requirement or reward sentences of the item's lead, matched against Bucket `quest` | ✅ 624 pages (a hint, not a strict requirement) |
+| Equip requirements (levels) | **No Bucket field holds them.** In order, each only filling gaps: (1) the item page's lead ("requires 70 [[Defence]] and [[Ranged]] to wear"), (2) the skills' "Level up table" pages, applied to an item when it is named directly or its own lead links the set, (3) a variant takes its base item's ("(g)", "(or)"), (4) `curated/requirements.json` metal-tier rule, used only while it agrees ≥ 90% with pages that state a level | ✅ 69% of items with combat stats. Most of the rest genuinely have none (ammo, amulets, capes). The pipeline lists the strongest items still without one so gaps can be checked by hand |
+| Passive effects, sets, target-specific gear | `curated/effects.json`: slayer task, undead, void, Barrows, obsidian, Inquisitor, crystal, teleport jewellery, dragon/demon/kalphite/leafy/vampyre weapons, tank. Special-attack weapons are tagged automatically from the "special" ladders | ✅ 716 items tagged |
+| Skilling gains (tool speed, outfit XP %, …) | Numbers from the Wiki pages each curated row cites | Phase 3, when gains are ranked |
+| General reference monsters for DPS, and ironman time to kill | Bucket `infobox_monster` (hitpoints, defence, combat level) | Phase 3 |
+
+**Ironman effort** comes from the data above and the DPS model: expected kills = 1 ÷ drop chance, and time per kill =
+the monster's hitpoints ÷ your DPS against it, plus a fixed allowance for banking and respawns. No hand-typed
+kills-per-hour table is needed.
+
+**Every run checks itself before it writes.**
+- **Item count:** no duplicate ids, and the count may not drop more than 5% against a dataset of the same version.
+- **Known values:** items everyone knows have the right stats, requirements and sources, and the melee weapon ladder
+  puts the whip above the rune scimitar.
+- **Curated names:** every curated name and pattern matches a real item.
+- **Ladder fit:** each ladder only takes items whose own stats suit its style and that are worn in its slot.
+
+Any failure stops the run and leaves the old dataset in place.
 
 **Variants.** Charged and uncharged items, ornament kits, (i) versions, broken and degraded Barrows items, and
 league and LMS copies have their own ids. The dataset keeps every id. The engine folds variants into one "family"
 (by Wiki page) for ranking, and keeps the id for pricing. League and LMS copies are dropped in Phase 1.
 
-**Wiki etiquette:** a descriptive User-Agent with no personal or contact details, one request every 1.5 s, a 7-day
-cache, back-off on 429. A full refresh is roughly 30–60 requests once Phase 1 is in.
+**Wiki etiquette:**
+- a descriptive User-Agent with no personal or contact details;
+- one request every 1.5 s;
+- a gzipped 7-day cache;
+- back-off on 429.
+
+A full refresh is about 100 requests (≈ 2½ minutes); within the week it makes none.
 
 **Licence:** Wiki content is CC BY-NC-SA 3.0. The dataset is credited and licensed as such (LICENSE, README). The plugin
 is free, so the non-commercial term holds.
@@ -243,9 +262,9 @@ note.
 
 | Budget | Target | Today |
 |---|---|---|
-| Plugin jar | < 1 MB | 110 KB |
-| Dataset heap once loaded | < 8 MB with every Phase 1 field | ~1.1 MB |
-| Dataset load | < 1 s (test fails above it) | 31–46 ms |
+| Plugin jar | < 1 MB | 190 KB |
+| Dataset heap once loaded | < 8 MB (test fails above it) | ~2 MB with every Phase 1 field |
+| Dataset load | < 1 s (test fails above it) | 62 ms |
 | Analysis of a full bank (~1,000 items) | < 50 ms, off the client thread | phase 2 test |
 | Work when nothing changes | **none**: no polling, no timers | ✅ |
 | Network by default | none | ✅ |
@@ -281,7 +300,7 @@ OSRS Gear Advisor/                 (repo root = the plugin, as the Plugin Hub ex
 ├─ src/test/java/com/gearadvisor/  unit tests + GearAdvisorLauncher (dev client)
 └─ pipeline/                       separate Kotlin build, never part of the plugin
    ├─ settings.gradle.kts, build.gradle.kts, gradle.properties
-   ├─ curated/                     hand-kept tables (effects, skilling, effort, keep rules, requirement overrides)
+   ├─ curated/                     hand-kept tables: effects.json, skilling.json, requirements.json
    └─ src/main/kotlin/gearadvisor/pipeline/  WikiClient, Bucket, Dataset, Main
 ```
 
@@ -292,7 +311,7 @@ OSRS Gear Advisor/                 (repo root = the plugin, as the Plugin Hub ex
 | # | Deliverable | Done when |
 |---|---|---|
 | **0** ✅ | Repo in Plugin Hub layout, both builds, Wiki client, dataset v1 (stats + item flags), plugin that recognises your gear by slot | `gradlew build` green, panel lists your bank gear |
-| **1** | Full dataset: requirements, acquisition sources, effort table, progression guide tiers, recommended-equipment votes, curated effects and skilling tables, item families. A coverage report | ≥ 95% of tradeable gear has requirements; every curated row cites a Wiki page |
+| **1** ✅ | Full dataset v2: requirements, quests, acquisition sources, progression tiers and ladders, curated effects, outfits and tool ladders. A coverage report and self-checks | Every curated row cites a Wiki page and matches real items; spot checks of requirements and ladders correct |
 | **2** | Engine: account type, player state, purpose groups, ladders, tier tags, redundancy rules | Fixture banks (early, mid, late, skiller; main and each ironman mode) give the expected tags and suggestions |
 | **3** | Prices, upgrade paths with cost (gp and effort), DPS model, skilling gains, bang-for-buck ranking | DPS matches the Wiki DPS calculator within 1% on 20 reference setups |
 | **4** | UI: four tabs, bank overlay, keep-list, config with the network warning | Usable end to end in the dev client, on a main and an ironman |

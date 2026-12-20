@@ -32,8 +32,13 @@ Inspiration: `../OSRS Market Helper` (Titan); this project shares no code with i
 |---|---|
 | Wiki access, throttle, cache, User-Agent | `pipeline/src/main/kotlin/gearadvisor/pipeline/WikiClient.kt` |
 | Bucket queries and JSON quirks (booleans present-as-true) | `Bucket.kt` |
-| Dataset fields, joins | `pipeline/.../Dataset.kt` and `src/main/java/com/gearadvisor/data/Dataset.java` |
-| Pipeline commands | `Main.kt` |
+| Dataset fields, joins, other-mode filter (`OTHER_MODE`) | `pipeline/.../Dataset.kt` and `src/main/java/com/gearadvisor/data/Dataset.java` (+ `GearItem`, `Source`, `Ladder`, `Skills`) |
+| Pipeline steps, self-checks (`check`), coverage report | `Main.kt` |
+| Requirement parsing from page leads | `Requirements.kt` (`parseRequirements`, `relatedQuests`) |
+| Requirements from level-up tables, base items | `LevelTables.kt` (`parseLevelTable`, `fillRequirements`) |
+| Drops, shops, recipes | `Sources.kt` |
+| Ladders: guides, recommended equipment, Bradley–Terry, style/slot fit | `Progression.kt` |
+| Curated tables (effects, outfits, tools, metal tiers) | `pipeline/curated/*.json`, loaded and validated in `Curated.kt` |
 | Item events, debounce, analysis trigger | `src/main/java/com/gearadvisor/GearAdvisorPlugin.java` |
 | Owned gear grouping | `data/OwnedGear.java` |
 | Side panel | `ui/GearPanel.java` |

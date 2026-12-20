@@ -1,8 +1,8 @@
 package com.gearadvisor.data;
 
 /**
- * One equippable item from the bundled dataset. Fields are compact on purpose (shorts, interned strings, page stored only
- * when it differs from the name): the whole dataset should stay a few MB of heap.
+ * One equippable item from the bundled dataset. Fields are compact on purpose (shorts, interned strings, shared empty
+ * arrays, page stored only when it differs from the name) so the whole dataset stays a few MB of heap.
  */
 public final class GearItem
 {
@@ -20,26 +20,35 @@ public final class GearItem
 	public final String style;      // weapon category (Whip, Bow, Staff, ...), interned
 	public final boolean tradeable, members;
 	public final int buyLimit;
+	public final byte[] reqSkills;  // requirement skills, indexes into Skills.NAMES
+	public final byte[] reqLevels;  // parallel to reqSkills
+	public final String[] quests;   // quests tied to wearing or obtaining it (interned)
+	public final String[] tags;     // curated tags: slayer-task, void-set, teleport, outfit:Mining, tool:Mining, special, ...
+	public final Source[] sources;
 
-	GearItem(int id, String name, String page, Slot slot, short[] atk, short[] def, short str, short rstr, short prayer,
-		float mdmg, byte speed, byte range, String style, boolean tradeable, boolean members, int buyLimit)
+	GearItem(Builder b)
 	{
-		this.id = id;
-		this.name = name;
-		this.page = page == null || page.equals(name) ? null : page;
-		this.slot = slot;
-		this.atk = atk;
-		this.def = def;
-		this.str = str;
-		this.rstr = rstr;
-		this.prayer = prayer;
-		this.mdmg = mdmg;
-		this.speed = speed;
-		this.range = range;
-		this.style = style;
-		this.tradeable = tradeable;
-		this.members = members;
-		this.buyLimit = buyLimit;
+		this.id = b.id;
+		this.name = b.name;
+		this.page = b.page == null || b.page.equals(b.name) ? null : b.page;
+		this.slot = b.slot;
+		this.atk = b.atk;
+		this.def = b.def;
+		this.str = (short) b.str;
+		this.rstr = (short) b.rstr;
+		this.prayer = (short) b.prayer;
+		this.mdmg = b.mdmg;
+		this.speed = (byte) b.speed;
+		this.range = (byte) b.range;
+		this.style = b.style;
+		this.tradeable = b.tradeable;
+		this.members = b.members;
+		this.buyLimit = b.buyLimit;
+		this.reqSkills = b.reqSkills;
+		this.reqLevels = b.reqLevels;
+		this.quests = b.quests;
+		this.tags = b.tags;
+		this.sources = b.sources;
 	}
 
 	public String page()
@@ -47,9 +56,48 @@ public final class GearItem
 		return page != null ? page : name;
 	}
 
+	/** The level of a skill this item needs (a Skills index), or 0. */
+	public int requiredLevel(int skill)
+	{
+		for (int i = 0; i < reqSkills.length; i++)
+		{
+			if (reqSkills[i] == skill)
+			{
+				return reqLevels[i];
+			}
+		}
+		return 0;
+	}
+
+	public boolean hasTag(String tag)
+	{
+		for (String t : tags)
+		{
+			if (t.equals(tag))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	@Override
 	public String toString()
 	{
 		return name + " (" + id + ")";
+	}
+
+	/** Collects fields while the dataset is read. */
+	static final class Builder
+	{
+		int id = -1, str, rstr, prayer, speed, range, buyLimit;
+		String name = "", page, style = "";
+		Slot slot = Slot.OTHER;
+		short[] atk = new short[5], def = new short[5];
+		float mdmg;
+		boolean tradeable, members;
+		byte[] reqSkills = Dataset.NO_BYTES, reqLevels = Dataset.NO_BYTES;
+		String[] quests = Dataset.NO_STRINGS, tags = Dataset.NO_STRINGS;
+		Source[] sources = Dataset.NO_SOURCES;
 	}
 }

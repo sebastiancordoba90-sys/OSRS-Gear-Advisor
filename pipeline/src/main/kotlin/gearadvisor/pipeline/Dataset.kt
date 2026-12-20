@@ -26,9 +26,19 @@ data class Item(
     val tradeable: Boolean,
     val members: Boolean,
     val buyLimit: Int = 0,
+    val req: Map<String, Int>? = null,       // skill levels needed to wear or use it (from the Wiki page lead)
+    val quests: List<String>? = null,        // quests the Wiki ties to wearing or obtaining it
+    val src: List<Source>? = null,           // ways to obtain it: drops, shops, recipes
+    val tags: List<String>? = null,          // curated: set effects, task bonuses, teleports, outfits, tools, special
 )
 
-const val DATASET_VERSION = 1
+const val DATASET_VERSION = 2
+
+/** Item copies that only exist in other game modes (Leagues, Deadman, LMS, minigame loan copies). */
+val OTHER_MODE = Regex(
+    """League|Trailblazer|Deadman|Emir's Arena|Soul Wars|Last Man Standing|Pete Kayer's Challenges|\(The Gauntlet\)|^Echo """,
+    RegexOption.IGNORE_CASE,
+)
 
 val BONUS_FIELDS = listOf(
     "page_name", "page_name_sub", "equipment_slot", "combat_style", "weapon_attack_speed", "weapon_attack_range",
@@ -53,6 +63,7 @@ fun join(bonusRows: List<JsonObject>, itemRows: List<JsonObject>): List<Item> {
     for (row in itemRows) {
         if (row.text("removal_date") != null) continue
         val page = row.text("page_name") ?: continue
+        if (listOfNotNull(page, row.text("page_name_sub"), row.text("item_name")).any { OTHER_MODE.containsMatchIn(it) }) continue
         val b = bySub[row.text("page_name_sub") ?: page] ?: byPage[page]?.singleOrNull() ?: continue
         val slot = b.text("equipment_slot")?.lowercase() ?: continue
         for (id in row.list("item_id").mapNotNull { it.trim().toIntOrNull() }) {

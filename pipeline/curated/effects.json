@@ -1,0 +1,25 @@
+{
+  "_about": "Items whose value is not in their stats: set effects, task or target bonuses, teleports. Gear Advisor never calls such an item redundant unless the better item shares the tag. Every pattern must match at least one item page.",
+  "tags": [
+    {"tag": "slayer-task", "wiki": "Slayer helmet", "match": ["slayer helmet", "^Black mask"]},
+    {"tag": "undead", "wiki": "Salve amulet", "match": ["^Salve amulet"]},
+    {"tag": "void-set", "wiki": "Void Knight equipment", "match": ["^Void knight", "^Void (melee|ranger|mage) helm", "^Elite void"]},
+    {"tag": "barrows-set", "wiki": "Barrows equipment", "match": ["^Dharok's", "^Guthan's", "^Verac's", "^Torag's", "^Ahrim's", "^Karil's"]},
+    {"tag": "obsidian-set", "wiki": "Obsidian armour", "match": ["^Obsidian (helmet|platebody|platelegs)", "^Tzhaar-ket-", "^Toktz-xil-"]},
+    {"tag": "inquisitor-set", "wiki": "Inquisitor's armour", "match": ["^Inquisitor's"]},
+    {"tag": "crystal-set", "wiki": "Crystal armour", "match": ["^Crystal (helm|body|legs)", "^Bow of Faerdhinen"]},
+    {"tag": "target:dragons", "wiki": "Dragonbane weaponry", "match": ["^Dragon hunter (lance|crossbow|wand)"]},
+    {"tag": "target:demons", "wiki": "Demonbane weapons", "match": ["^Silverlight", "^Darklight", "^Arclight", "^Emberlight"]},
+    {"tag": "target:kalphites", "wiki": "Keris", "match": ["^Keris"]},
+    {"tag": "target:leafy", "wiki": "Leaf-bladed sword", "match": ["^Leaf-bladed"]},
+    {"tag": "target:vampyres", "wiki": "Vampyre", "match": ["^Blisterwood", "^Ivandis flail", "^Rod of ivandis"]},
+    {"tag": "tank", "wiki": "Dinh's bulwark", "match": ["^Dinh's bulwark"]},
+    {"tag": "teleport", "wiki": "Teleportation#Jewellery", "match": [
+      "^Amulet of glory", "^Ring of dueling", "^Games necklace", "^Skills necklace", "^Combat bracelet", "^Ring of wealth",
+      "^Necklace of passage", "^Burning amulet", "^Digsite pendant", "^Ring of returning", "^Slayer ring", "^Xeric's talisman",
+      "^Drakan's medallion", "^Ardougne cloak", "^Desert amulet", "^Karamja gloves", "^Varrock armour", "^Morytania legs",
+      "^Fremennik sea boots", "^Kandarin headgear", "^Western banner", "^Explorer's ring", "^Rada's blessing",
+      "^Max cape", "^Quest point cape", "^Achievement diary cape", "^Construct\\. cape", "^Crafting cape"
+    ]}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "_about": "Standard metal gear needs the same level across a tier: Attack for melee weapons, Defence for armour (Wiki: Attack, Defence). Used only for items whose own page gave no requirement, and only for the item types listed (so 'Black d'hide body' or 'Dragon hunter lance' never match). The pipeline reports how often the rule agrees with pages that do state a requirement, and refuses to use it below 90%.",
+  "wiki": "Defence#Levels",
+  "metal_tiers": {
+    "Bronze": 1, "Iron": 1, "Steel": 5, "Black": 10, "White": 10, "Mithril": 20, "Adamant": 30,
+    "Rune": 40, "Gilded": 40, "Dragon": 60
+  },
+  "armour_types": ["full helm", "med helm", "helm", "platebody", "chainbody", "platelegs", "plateskirt", "kiteshield", "sq shield", "shield", "boots"],
+  "weapon_types": ["dagger", "sword", "longsword", "scimitar", "mace", "warhammer", "battleaxe", "2h sword", "halberd", "spear", "hasta", "claws"]
+}

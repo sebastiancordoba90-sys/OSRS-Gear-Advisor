@@ -9,24 +9,35 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * The equipment dataset the pipeline writes (bundled as a resource). Items sit in an array sorted by id and
- * are found by binary search: no boxed map, no per-lookup garbage. Reading streams the JSON, so there is no tree in memory.
- * The field names are the contract with pipeline/src/main/kotlin/gearadvisor/pipeline/Dataset.kt.
+ * The equipment dataset the pipeline writes (bundled as a resource). Items sit in an array sorted by id and are found by
+ * binary search: no boxed map, no per-lookup garbage. Reading streams the JSON, so there is no tree in memory, and
+ * repeated strings (monsters, shops, quests, tags) are shared. The field names are the contract with
+ * pipeline/src/main/kotlin/gearadvisor/pipeline/Dataset.kt.
  */
 public final class Dataset
 {
-	public static final int VERSION = 1;
+	public static final int VERSION = 2;
 	private static final String RESOURCE = "/com/gearadvisor/dataset.json";
+	static final byte[] NO_BYTES = new byte[0];
+	static final short[] NO_SHORTS = new short[0];
+	static final String[] NO_STRINGS = new String[0];
+	static final Source[] NO_SOURCES = new Source[0];
 
 	private final int[] ids;
 	private final GearItem[] items;
+	private final Map<String, Ladder> ladders;
 	private final String generated;
 
-	private Dataset(GearItem[] items, String generated)
+	private Dataset(GearItem[] items, Map<String, Ladder> ladders, String generated)
 	{
 		Arrays.sort(items, Comparator.comparingInt(i -> i.id));
 		this.items = items;
@@ -35,6 +46,7 @@ public final class Dataset
 		{
 			ids[i] = items[i].id;
 		}
+		this.ladders = Collections.unmodifiableMap(ladders);
 		this.generated = generated;
 	}
 
@@ -55,6 +67,16 @@ public final class Dataset
 		return generated;
 	}
 
+	public Ladder ladder(String key)
+	{
+		return ladders.get(key);
+	}
+
+	public Collection<Ladder> ladders()
+	{
+		return ladders.values();
+	}
+
 	public static Dataset loadBundled() throws IOException
 	{
 		InputStream raw = Dataset.class.getResourceAsStream(RESOURCE);
@@ -70,95 +92,318 @@ public final class Dataset
 
 	public static Dataset read(InputStream in) throws IOException
 	{
-		JsonReader r = new JsonReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-		List<GearItem> items = new ArrayList<>();
-		String generated = "";
-		int version = -1;
-		r.beginObject();
-		while (r.hasNext())
+		return new Reader(new JsonReader(new InputStreamReader(in, StandardCharsets.UTF_8))).read();
+	}
+
+	/** One read. Holds the string pool so equal strings become one object. */
+	private static final class Reader
+	{
+		private final JsonReader r;
+		private final Map<String, String> pool = new HashMap<>();
+
+		Reader(JsonReader r)
 		{
-			switch (r.nextName())
+			this.r = r;
+		}
+
+		private String str() throws IOException
+		{
+			String s = r.nextString();
+			String shared = pool.putIfAbsent(s, s);
+			return shared != null ? shared : s;
+		}
+
+		Dataset read() throws IOException
+		{
+			List<GearItem> items = new ArrayList<>();
+			Map<String, Ladder> ladders = new LinkedHashMap<>();
+			String generated = "";
+			int version = -1;
+			r.beginObject();
+			while (r.hasNext())
 			{
-				case "version":
-					version = r.nextInt();
-					break;
-				case "generated":
-					generated = r.nextString();
-					break;
-				case "items":
-					r.beginArray();
-					while (r.hasNext())
+				switch (r.nextName())
+				{
+					case "version":
+						version = r.nextInt();
+						if (version != VERSION)
+						{
+							throw new IOException("Dataset version " + version + ", this plugin reads version " + VERSION);
+						}
+						break;
+					case "generated":
+						generated = r.nextString();
+						break;
+					case "items":
+						r.beginArray();
+						while (r.hasNext())
+						{
+							items.add(item());
+						}
+						r.endArray();
+						break;
+					case "ladders":
+						r.beginArray();
+						while (r.hasNext())
+						{
+							Ladder l = ladder();
+							ladders.put(l.key, l);
+						}
+						r.endArray();
+						break;
+					default:
+						r.skipValue();
+				}
+			}
+			r.endObject();
+			if (version != VERSION)
+			{
+				throw new IOException("Dataset has no version, this plugin reads version " + VERSION);
+			}
+			return new Dataset(items.toArray(new GearItem[0]), ladders, generated);
+		}
+
+		private GearItem item() throws IOException
+		{
+			GearItem.Builder b = new GearItem.Builder();
+			r.beginObject();
+			while (r.hasNext())
+			{
+				switch (r.nextName())
+				{
+					case "id": b.id = r.nextInt(); break;
+					case "name": b.name = r.nextString(); break;
+					case "page": b.page = str(); break;
+					case "slot": b.slot = Slot.fromWiki(r.nextString()); break;
+					case "atk": shorts(b.atk); break;
+					case "def": shorts(b.def); break;
+					case "str": b.str = r.nextInt(); break;
+					case "rstr": b.rstr = r.nextInt(); break;
+					case "mdmg": b.mdmg = (float) r.nextDouble(); break;
+					case "prayer": b.prayer = r.nextInt(); break;
+					case "speed": b.speed = r.nextInt(); break;
+					case "range": b.range = r.nextInt(); break;
+					case "style": b.style = str(); break;
+					case "tradeable": b.tradeable = r.nextBoolean(); break;
+					case "members": b.members = r.nextBoolean(); break;
+					case "buyLimit": b.buyLimit = r.nextInt(); break;
+					case "req":
+						byte[][] req = skillLevels();
+						b.reqSkills = req[0];
+						b.reqLevels = req[1];
+						break;
+					case "quests": b.quests = strings(); break;
+					case "tags": b.tags = strings(); break;
+					case "src": b.sources = sources(); break;
+					default: r.skipValue();
+				}
+			}
+			r.endObject();
+			return new GearItem(b);
+		}
+
+		private Source[] sources() throws IOException
+		{
+			List<Source> out = new ArrayList<>(4);
+			r.beginArray();
+			while (r.hasNext())
+			{
+				Source s = source();
+				if (s != null)
+				{
+					out.add(s);
+				}
+			}
+			r.endArray();
+			return out.isEmpty() ? NO_SOURCES : out.toArray(new Source[0]);
+		}
+
+		/** One source, or null for a type this version doesn't know. */
+		private Source source() throws IOException
+		{
+			Source.Type type = null;
+			String from = null, currency = null;
+			float chance = 0;
+			int level = 0, price = 0;
+			List<String> mats = new ArrayList<>(2);
+			List<Short> qty = new ArrayList<>(2);
+			byte[][] skills = {NO_BYTES, NO_BYTES};
+			r.beginObject();
+			while (r.hasNext())
+			{
+				switch (r.nextName())
+				{
+					case "t":
+						String t = r.nextString();
+						type = "drop".equals(t) ? Source.Type.DROP
+							: "shop".equals(t) ? Source.Type.SHOP
+							: "make".equals(t) ? Source.Type.MAKE : null;
+						break;
+					case "from": from = str(); break;
+					case "p": chance = (float) r.nextDouble(); break;
+					case "lvl": level = r.nextInt(); break;
+					case "gp": price = r.nextInt(); break;
+					case "cur": currency = str(); break;
+					case "mats": materials(mats, qty); break;
+					case "skills": skills = skillLevels(); break;
+					default: r.skipValue();
+				}
+			}
+			r.endObject();
+			if (type == null)
+			{
+				return null;
+			}
+			short[] q = qty.isEmpty() ? NO_SHORTS : new short[qty.size()];
+			for (int i = 0; i < q.length; i++)
+			{
+				q[i] = qty.get(i);
+			}
+			return new Source(type, from, chance, (short) level, price, currency,
+				mats.isEmpty() ? NO_STRINGS : mats.toArray(new String[0]), q, skills[0], skills[1]);
+		}
+
+		private void materials(List<String> names, List<Short> quantities) throws IOException
+		{
+			r.beginArray();
+			while (r.hasNext())
+			{
+				String n = null;
+				int q = 1;
+				r.beginObject();
+				while (r.hasNext())
+				{
+					String k = r.nextName();
+					if ("n".equals(k))
 					{
-						items.add(readItem(r));
+						n = str();
 					}
-					r.endArray();
-					break;
-				default:
-					r.skipValue();
+					else if ("q".equals(k))
+					{
+						q = r.nextInt();
+					}
+					else
+					{
+						r.skipValue();
+					}
+				}
+				r.endObject();
+				if (n != null)
+				{
+					names.add(n);
+					quantities.add((short) Math.min(q, Short.MAX_VALUE));
+				}
 			}
+			r.endArray();
 		}
-		r.endObject();
-		if (version != VERSION)
-		{
-			throw new IOException("Dataset version " + version + ", this plugin reads version " + VERSION);
-		}
-		return new Dataset(items.toArray(new GearItem[0]), generated);
-	}
 
-	private static GearItem readItem(JsonReader r) throws IOException
-	{
-		int id = -1, str = 0, rstr = 0, prayer = 0, speed = 0, range = 0, buyLimit = 0;
-		String name = "", page = null, style = "";
-		Slot slot = Slot.OTHER;
-		short[] atk = new short[5], def = new short[5];
-		float mdmg = 0;
-		boolean tradeable = false, members = false;
-		r.beginObject();
-		while (r.hasNext())
+		private Ladder ladder() throws IOException
 		{
-			switch (r.nextName())
+			String key = "";
+			String[] pages = NO_STRINGS;
+			byte[] tiers = NO_BYTES;
+			r.beginObject();
+			while (r.hasNext())
 			{
-				case "id": id = r.nextInt(); break;
-				case "name": name = r.nextString(); break;
-				case "page": page = r.nextString(); break;
-				case "slot": slot = Slot.fromWiki(r.nextString()); break;
-				case "atk": readShorts(r, atk); break;
-				case "def": readShorts(r, def); break;
-				case "str": str = r.nextInt(); break;
-				case "rstr": rstr = r.nextInt(); break;
-				case "mdmg": mdmg = (float) r.nextDouble(); break;
-				case "prayer": prayer = r.nextInt(); break;
-				case "speed": speed = r.nextInt(); break;
-				case "range": range = r.nextInt(); break;
-				case "style": style = r.nextString().intern(); break;
-				case "tradeable": tradeable = r.nextBoolean(); break;
-				case "members": members = r.nextBoolean(); break;
-				case "buyLimit": buyLimit = r.nextInt(); break;
-				default: r.skipValue();
+				switch (r.nextName())
+				{
+					case "key": key = r.nextString(); break;
+					case "pages": pages = strings(); break;
+					case "tier": tiers = tiers(); break;
+					default: r.skipValue();
+				}
 			}
-		}
-		r.endObject();
-		return new GearItem(id, name, page, slot, atk, def, (short) str, (short) rstr, (short) prayer, mdmg,
-			(byte) speed, (byte) range, style, tradeable, members, buyLimit);
-	}
-
-	private static void readShorts(JsonReader r, short[] into) throws IOException
-	{
-		r.beginArray();
-		for (int i = 0; r.hasNext(); i++)
-		{
-			int v = r.peek() == JsonToken.NULL ? skipNull(r) : r.nextInt();
-			if (i < into.length)
+			r.endObject();
+			if (tiers.length != pages.length)
 			{
-				into[i] = (short) v;
+				tiers = new byte[pages.length];
+				Arrays.fill(tiers, (byte) -1);
 			}
+			return new Ladder(key, pages, tiers);
 		}
-		r.endArray();
-	}
 
-	private static int skipNull(JsonReader r) throws IOException
-	{
-		r.nextNull();
-		return 0;
+		private byte[] tiers() throws IOException
+		{
+			List<String> names = Arrays.asList(Ladder.TIERS);
+			byte[] out = new byte[16];
+			int n = 0;
+			r.beginArray();
+			while (r.hasNext())
+			{
+				byte t;
+				if (r.peek() == JsonToken.NULL)
+				{
+					r.nextNull();
+					t = -1;
+				}
+				else
+				{
+					t = (byte) names.indexOf(r.nextString());
+				}
+				if (n == out.length)
+				{
+					out = Arrays.copyOf(out, n * 2);
+				}
+				out[n++] = t;
+			}
+			r.endArray();
+			return Arrays.copyOf(out, n);
+		}
+
+		/** Reads {"Attack":70,...} into {skill indexes, levels}; skills this version doesn't know are skipped. */
+		private byte[][] skillLevels() throws IOException
+		{
+			byte[] s = new byte[Skills.NAMES.length];
+			byte[] l = new byte[Skills.NAMES.length];
+			int n = 0;
+			r.beginObject();
+			while (r.hasNext())
+			{
+				int idx = Skills.index(r.nextName());
+				int level = r.nextInt();
+				if (idx >= 0 && n < s.length)
+				{
+					s[n] = (byte) idx;
+					l[n++] = (byte) Math.min(level, 127);
+				}
+			}
+			r.endObject();
+			return n == 0 ? new byte[][]{NO_BYTES, NO_BYTES} : new byte[][]{Arrays.copyOf(s, n), Arrays.copyOf(l, n)};
+		}
+
+		private String[] strings() throws IOException
+		{
+			List<String> out = new ArrayList<>();
+			r.beginArray();
+			while (r.hasNext())
+			{
+				out.add(str());
+			}
+			r.endArray();
+			return out.isEmpty() ? NO_STRINGS : out.toArray(new String[0]);
+		}
+
+		private void shorts(short[] into) throws IOException
+		{
+			r.beginArray();
+			for (int i = 0; r.hasNext(); i++)
+			{
+				int v;
+				if (r.peek() == JsonToken.NULL)
+				{
+					r.nextNull();
+					v = 0;
+				}
+				else
+				{
+					v = r.nextInt();
+				}
+				if (i < into.length)
+				{
+					into[i] = (short) v;
+				}
+			}
+			r.endArray();
+		}
 	}
 }

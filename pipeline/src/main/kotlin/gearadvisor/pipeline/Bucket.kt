@@ -16,7 +16,8 @@ const val BUCKET_PAGE = 5_000
  * [where] is an optional chain such as ".where('equipment_slot','head')".
  */
 fun WikiClient.bucket(name: String, fields: List<String>, where: String = ""): List<JsonObject> {
-    val select = fields.joinToString(",") { "'$it'" }
+    // The Wiki only sorts by a selected field, and stable paging needs the sort.
+    val select = (fields + "page_name_sub").distinct().joinToString(",") { "'$it'" }
     val rows = mutableListOf<JsonObject>()
     var offset = 0
     while (true) {

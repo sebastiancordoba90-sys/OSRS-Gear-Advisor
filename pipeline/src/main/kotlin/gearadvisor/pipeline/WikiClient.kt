@@ -15,10 +15,14 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
 import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 
 /**
  * A polite client for the OSRS Wiki API. Volunteers run the Wiki, so every request is throttled (one per [gapMs]),
- * every response is cached on disk for [maxAge], and 429/5xx answers are retried with back-off.
+ * every response is cached on disk (gzipped) for [maxAge], and 429/5xx answers are retried with back-off.
  */
 class WikiClient(
     private val cacheDir: Path,
@@ -46,17 +50,82 @@ class WikiClient(
     fun get(params: Map<String, String>): String {
         val query = params.entries.sortedBy { it.key }.joinToString("&") { enc(it.key) + "=" + enc(it.value) }
         val key = sha1(query)
-        val file = cacheDir.resolve("$key.json")
+        val file = cacheDir.resolve("$key.json.gz")
         if (!refresh && Files.exists(file) &&
             Duration.between(Files.getLastModifiedTime(file).toInstant(), Instant.now()) < maxAge
-        ) return Files.readString(file)
+        ) return GZIPInputStream(Files.newInputStream(file)).use { String(it.readAllBytes(), UTF_8) }
 
         val body = fetch("$API?$query")
         Files.createDirectories(cacheDir)
         val tmp = cacheDir.resolve("$key.tmp")
-        Files.writeString(tmp, body)
+        GZIPOutputStream(Files.newOutputStream(tmp)).use { it.write(body.toByteArray(UTF_8)) }
         Files.move(tmp, file, REPLACE_EXISTING, ATOMIC_MOVE)
         return body
+    }
+
+    /**
+     * The lead section (everything before the first heading) of each page, 50 pages per request. Redirects are followed;
+     * the result is keyed by the title that was asked for. Missing pages are left out.
+     */
+    fun leads(titles: Collection<String>): Map<String, String> {
+        val out = HashMap<String, String>()
+        for (chunk in titles.distinct().sorted().chunked(50)) {
+            val body = get(
+                mapOf(
+                    "action" to "query", "format" to "json", "formatversion" to "2", "prop" to "revisions",
+                    "rvprop" to "content", "rvslots" to "main", "rvsection" to "0", "redirects" to "1",
+                    "titles" to chunk.joinToString("|"),
+                )
+            )
+            val q = Json.parseToJsonElement(body).jsonObject["query"]?.jsonObject ?: continue
+            val asked = HashMap<String, String>()   // final title -> title we asked for
+            for (key in listOf("normalized", "redirects")) {
+                q[key]?.jsonArray?.forEach {
+                    val from = it.jsonObject.text("from") ?: return@forEach
+                    val to = it.jsonObject.text("to") ?: return@forEach
+                    asked[to] = asked[from] ?: from
+                }
+            }
+            q["pages"]?.jsonArray?.forEach { p ->
+                val page = p.jsonObject
+                val title = page.text("title") ?: return@forEach
+                val content = page["revisions"]?.jsonArray?.firstOrNull()?.jsonObject
+                    ?.get("slots")?.jsonObject?.get("main")?.jsonObject?.text("content") ?: return@forEach
+                out[asked[title] ?: title] = content
+            }
+        }
+        return out
+    }
+
+    /** The full wikitext of one page, or null when it does not exist. */
+    fun wikitext(title: String): String? {
+        val body = get(mapOf("action" to "parse", "format" to "json", "formatversion" to "2", "prop" to "wikitext", "page" to title))
+        return Json.parseToJsonElement(body).jsonObject["parse"]?.jsonObject?.text("wikitext")
+    }
+
+    /** Where each title ends up after normalisation and redirects (50 titles per request). Unchanged titles map to themselves. */
+    fun canonical(titles: Collection<String>): Map<String, String> {
+        val out = HashMap<String, String>()
+        for (chunk in titles.distinct().sorted().chunked(50)) {
+            val body = get(
+                mapOf("action" to "query", "format" to "json", "formatversion" to "2", "redirects" to "1", "titles" to chunk.joinToString("|"))
+            )
+            val q = Json.parseToJsonElement(body).jsonObject["query"]?.jsonObject
+            val to = HashMap<String, String>()
+            for (key in listOf("normalized", "redirects")) {
+                q?.get(key)?.jsonArray?.forEach {
+                    val f = it.jsonObject.text("from") ?: return@forEach
+                    val t = it.jsonObject.text("to") ?: return@forEach
+                    to[f] = t
+                }
+            }
+            for (title in chunk) {
+                var t = title
+                repeat(3) { to[t]?.let { next -> t = next } }
+                out[title] = t
+            }
+        }
+        return out
     }
 
     private fun fetch(url: String): String {
