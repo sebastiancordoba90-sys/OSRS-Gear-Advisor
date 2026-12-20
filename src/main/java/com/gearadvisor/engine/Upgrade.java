@@ -34,9 +34,16 @@ public final class Upgrade
 		public final String what;
 		public final long gp;        // + received, − paid; 0 when not about coins
 		public final double hours;   // effort; 0 when none
+		public final int itemId;     // the item it's about, for an icon; 0 when none (a quest, a kill)
 
 		Step(Kind kind, String what, long gp, double hours)
 		{
+			this(kind, what, gp, hours, 0);
+		}
+
+		Step(Kind kind, String what, long gp, double hours, int itemId)
+		{
+			this.itemId = itemId;
 			this.kind = kind;
 			this.what = what;
 			this.gp = gp;

@@ -151,23 +151,42 @@ public class UpgradesTest
 	}
 
 	@Test
-	public void bossesLeaveOutWhatMeleeCantReachAndAWeaponTypeNarrowsTheSet()
+	public void aSearchedMonsterIsWhatEveryStyleIsJudgedOnAndOneMeleeCantReachGetsNoMeleeSteps()
 	{
 		Prices p = prices();
-		String[] bank = {"Abyssal whip", "Dragon dagger"};
-		Analysis any = engine.analyse(player(AccountType.MAIN), ids(bank), new int[]{1, 1}, Collections.emptySet(), p,
-			Limits.NONE, Focus.OVERALL);
-		Analysis stab = engine.analyse(player(AccountType.MAIN), ids(bank), new int[]{1, 1}, Collections.emptySet(), p,
-			Limits.NONE, new Focus(Focus.View.MELEE, Focus.Target.BOSSES, Focus.Weapon.STAB, null));
-		assertTrue(any.setups.get(0).items.stream().anyMatch(g -> g.name.equals("Abyssal whip")));
-		// the whip has no stab attack: with stab only, the dagger is the weapon
-		assertTrue(stab.setups.get(0).items.stream().anyMatch(g -> g.name.equals("Dragon dagger")));
-		assertFalse(stab.setups.get(0).items.stream().anyMatch(g -> g.name.equals("Abyssal whip")));
-		assertTrue(stab.setups.get(0).dps > 0);
-		Focus f = Focus.parse("MELEE", "BOSSES", "BOWS", "Mining");   // a ranged weapon type can't narrow melee
-		assertEquals(Focus.Weapon.ANY, f.weapon);
+		String[] bank = {"Abyssal whip", "Rune crossbow", "Mystic hat"};
+		Analysis zulrah = engine.analyse(player(AccountType.MAIN), ids(bank), new int[]{1, 1, 1}, Collections.emptySet(),
+			p, Limits.NONE, new Focus(Focus.View.OVERALL, Focus.Target.BOSSES, "Zulrah", null, null));
+		Analysis.Setup melee = zulrah.setups.get(0);
+		assertEquals("Melee", melee.style);
+		assertEquals("melee can't reach Zulrah", 0, melee.dps, 0);
+		assertTrue(zulrah.tracks.get("Melee").isEmpty());
+		assertTrue(zulrah.setups.get(1).dps > 0);
+		Focus f = Focus.parse("MELEE", "BOSSES", "Vorkath", "Mining", "Tempoross");   // skill filters are skilling's
+		assertEquals("Vorkath", f.monster);
 		assertEquals(null, f.skill);
-		assertEquals(Focus.View.OVERALL, Focus.parse("nonsense", null, null, null).view);
+		assertEquals(null, f.activity);
+		assertEquals(Focus.View.OVERALL, Focus.parse("nonsense", null, null, null, null).view);
+		assertTrue(ds.monsterNames(true).contains("Zulrah"));
+		assertFalse(ds.monsterNames(false).contains("Zulrah"));
+	}
+
+	@Test
+	public void anActivityKeepsOnlyTheGearThatMattersThere()
+	{
+		Prices p = prices();
+		String[] bank = {"Rune axe", "Lumberjack hat"};
+		Analysis general = engine.analyse(player(AccountType.MAIN), ids(bank), new int[]{1, 1}, Collections.emptySet(),
+			p, Limits.NONE, new Focus(Focus.View.SKILLING, null, null, "Woodcutting", null));
+		Analysis felling = engine.analyse(player(AccountType.MAIN), ids(bank), new int[]{1, 1}, Collections.emptySet(),
+			p, Limits.NONE, new Focus(Focus.View.SKILLING, null, null, "Woodcutting", "XP (felling axe)"));
+		assertTrue(general.tracks.get("Woodcutting").stream().anyMatch(t -> t.slot.equals("Axe")));
+		assertFalse(felling.tracks.get("Woodcutting").isEmpty());
+		for (Analysis.Track t : felling.tracks.get("Woodcutting"))
+		{
+			assertFalse("felling for XP leaves out the plain axe: " + t.slot, t.slot.equals("Axe"));
+		}
+		assertEquals(Activity.GENERAL, Activity.of("Fishing").get(0));
 	}
 
 	@Test

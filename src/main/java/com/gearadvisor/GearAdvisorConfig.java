@@ -83,31 +83,20 @@ public interface GearAdvisorConfig extends Config
 		return "";
 	}
 
-	@ConfigSection(name = "Bank", description = "Marks drawn on items while the bank is open", position = 20)
+	@ConfigSection(name = "Bank", description = "What the bank shows while it's open", position = 20)
 	String BANK = "bank";
 
 	@ConfigItem(
-		keyName = "bankTier",
-		name = "Tier badges",
-		description = "A small tier letter on gear in your bank: E early, M mid, L late, X end game.",
-		position = 21,
-		section = BANK
-	)
-	default boolean bankTier()
-	{
-		return true;
-	}
-
-	@ConfigItem(
 		keyName = "bankSell",
-		name = "Mark items to get rid of",
-		description = "A red corner on gear made redundant by better gear you own.",
-		position = 22,
+		name = "Frame gear you could sell",
+		description = "A red frame around gear in your bank that better gear you own already outdoes (the Sell tab's"
+			+ " list). \"Find in bank\" in the panel works either way.",
+		position = 21,
 		section = BANK
 	)
 	default boolean bankSell()
 	{
-		return true;
+		return false;
 	}
 
 	@ConfigSection(name = "Prices", description = "Where prices come from", position = 30)
@@ -143,14 +132,20 @@ public interface GearAdvisorConfig extends Config
 		return "ANY";
 	}
 
-	@ConfigItem(keyName = "focusWeapon", name = "", description = "", hidden = true)
-	default String focusWeapon()
+	@ConfigItem(keyName = "focusMonster", name = "", description = "", hidden = true)
+	default String focusMonster()
 	{
-		return "ANY";
+		return "";
 	}
 
 	@ConfigItem(keyName = "focusSkill", name = "", description = "", hidden = true)
 	default String focusSkill()
+	{
+		return "";
+	}
+
+	@ConfigItem(keyName = "focusActivity", name = "", description = "", hidden = true)
+	default String focusActivity()
 	{
 		return "";
 	}

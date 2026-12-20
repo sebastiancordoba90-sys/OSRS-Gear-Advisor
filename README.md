@@ -19,13 +19,13 @@ Then open the Gear Advisor panel from the sidebar.
 
 | Tab | What it shows |
 |---|---|
-| **Upgrades** | Pick what to see. **Overall** lists the best next upgrade for each combat style and each skill you train, affordable ones first. **Melee**, **Ranged** and **Magic** (each filtered by weapon type: stab/slash/crush, bows/crossbows/thrown, spells/powered staves; and by target: any monster, bosses, non-boss) show your best setup, then slot by slot *Head · now Neitiznot faceguard → Oathplate helm +1.3% melee DPS · Costs 74.0m · Affordable if you sell from this slot*. Each slot lists every step above what you wear, so you can skip ahead, stars the best value you can afford, and says what you can sell from that slot to pay for it (*Dismantle Neitiznot faceguard and sell the Helm of Neitiznot + Basilisk jaw +25.5m*). **Skilling** does the same for tools and outfits, per skill. Ironmen see hours instead: *Kill Smoke devil ×512 (1/512 drop) ≈ 7.4 h*. |
-| **Sell** (*Clear out* for ironmen) | Gear outdone by better gear you own, most valuable first, why, and what it brings in (GE after tax; untradeables that can be dismantled are, and their parts sold; else alch). **Keep** takes an item off the list for good. |
-| **Unlocks** | Upgrades bought with points or earned in minigames, and untradeable ones, with what they need. |
-| **Gear** | Everything you own, by slot, with its place on the progression (*Melee (slash) · Weapon · Mid 19/25*). |
+| **Upgrades** | **Gear for:** Combat or Skilling. **Combat:** choose bosses, monsters or both, or search for one by name (type *zul*, pick Zulrah), then a style. **All** shows your melee, ranged and magic setups with their DPS against it (the best one starred; *can't hit it* when a style can't), and the best next upgrade per style. **Melee**, **Ranged** or **Magic** shows that setup as the in-game equipment grid, with an arrow on slots that have an upgrade. Click a slot to see what you wear there, every step above it (so you can skip ahead), what each costs, whether your cash covers it, and what you can sell from that slot to pay for it (*Dismantle Neitiznot faceguard and sell the Helm of Neitiznot + Basilisk jaw +25.5m*). **Skilling:** pick a skill, then **General** or an activity (Motherlode Mine, Tempoross, Barbarian fishing, Wintertodt, …); an activity shows only the gear that matters there. Upgrades earned in game (points, minigames, untradeables) are listed after the ones you can buy. Ironmen see hours instead: *Kill Smoke devil ×512 (1/512 drop) ≈ 7.4 h*. |
+| **Sell** (*Clear out* for ironmen) | Gear outdone by better gear you own, most valuable first, why, what it brings in (GE after tax; untradeables that can be dismantled are, and their parts sold; else alch) and which bank tab it's in. **Find** picks it out in your bank; **Keep** takes it off the list for good. |
+| **Gear** | Everything you own as icons by slot, with a name filter. Hover for its place on the progression and its bank tab; click to find it in the bank. |
 
-While your bank is open, gear shows a small tier letter (**E**arly, **M**id, **L**ate, end game **X**) and a red
-corner on items you could get rid of.
+**Finding items in the bank:** press **Find** (one item, or *Find them all* / *Find these in your bank* for a list).
+While the bank is open everything else is dimmed and those items get a yellow frame; a yellow bar at the top of the
+panel says which tabs they're in, with **Stop**.
 
 ### Settings
 
@@ -33,7 +33,7 @@ corner on items you could get rid of.
 - **Budget (main)** and **Time limit (ironman):** only list upgrades that fit. (The panel separately marks what your
   cash, counting coins and platinum tokens, and the slot's sales can't cover yet.)
 - **Items to keep:** never suggested for sale (the Keep button adds to it).
-- **Bank marks:** tier letters and sale marks, each on or off.
+- **Frame gear you could sell** (off by default): a red frame on the Sell tab's items whenever the bank is open.
 - **Live buy/sell prices** (off by default): uses the Wiki's live instant-buy and instant-sell prices and daily volume
   instead of RuneLite's average. This contacts prices.runescape.wiki, at most every 5 minutes and only while the panel
   is open; RuneLite asks you to confirm when you switch it on.

@@ -15,18 +15,24 @@ This starts a RuneLite developer client with Gear Advisor loaded. Log in, then:
 - [ ] Open the bank once. The panel shows your account mode and gear count; the status line says "RuneLite Wiki prices".
 - [ ] Turn the plugin on while already logged in: within a second the panel knows your levels (no "Waiting for your
   levels").
-- [ ] **Upgrades → Overall:** one pick per style and per skill you train, affordable ones first, your cash at the top.
-- [ ] **Upgrades → Melee:** your setup with sensible DPS and the prayer you actually have (Piety only after Knight
-  Waves); per slot "now X", the steps above it climbing in gain and cost, one ★, and "You can sell for this slot".
-  Weapon = Stab swaps a whip for a stab weapon; Against = Bosses changes the DPS.
+- [ ] **Upgrades → Combat → All:** three setups with item icons and DPS, the best starred; one pick per style,
+  affordable ones first; your cash at the top.
+- [ ] Type *zul* in the search: Zulrah appears (tagged boss); pick it. Melee says *can't hit it*; the hint reads "DPS
+  judged against Zulrah". Clear the search (×): back to the averaged set. Against = Monsters: Zulrah no longer matches.
+- [ ] **Melee:** the equipment grid shows your worn icons, arrows on slots with an upgrade; click a slot: "Now: X", the
+  steps above it climbing in gain and cost, one ★, "You can sell for this slot" with bank tabs, and *Find these in your
+  bank*. Piety only after Knight Waves (hover the DPS).
 - [ ] A bank placeholder (0 of an item) is not treated as owned; an untradeable faceguard is dismantled in the sales.
-- [ ] **Skilling:** pick a skill; tools above your best one only.
+- [ ] **Skilling:** pick a skill; tools above your best one only. Pick an activity (Woodcutting → XP (felling axe)):
+  the plain axe track goes, the felling axe and outfit stay.
   Paths read correctly: sales after tax, buys, "made from your …".
 - [ ] **Sell:** press **Keep** on one item. It moves to "Your keep-list", and the setting "Items to keep" lists it.
   **Remove** brings it back.
-- [ ] **Unlocks:** point-shop and untradeable items, with what they need.
-- [ ] **Gear:** tiers look right for items you know.
-- [ ] Bank open: tier letters top-right, red corners bottom-left on the Sell items. Switch each off in the settings.
+- [ ] **Earned in game:** point-shop and untradeable items, with what they need, after the buyable steps.
+- [ ] **Gear:** icons for everything; the filter narrows by name; hover shows the progression place and bank tab.
+- [ ] **Find:** press Find on a Sell item, open the bank: the rest is dimmed, it has a yellow frame, the yellow bar
+  names its tab, and it really is in that tab. **Stop** brings the bank back. With *Frame gear you could sell* on, the
+  Sell items get a red frame.
 - [ ] Settings: a budget shortens the Upgrades lists. Live prices: RuneLite asks to confirm; after confirming, the
   status line says "live Wiki prices, 0 min old" once the panel has been open a moment.
 - [ ] Quests: an upgrade tied to a quest you haven't done starts with "Quest … (not done; may be needed)".

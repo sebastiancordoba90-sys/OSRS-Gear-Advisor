@@ -47,7 +47,7 @@ not, sell these from the slot to pay for it". No merching or crafting-margin cha
 | Item, stat and varbit events, start-up read when already logged in, placeholder skip, debounce, analysis trigger, price and prayer-unlock snapshot (client thread, ≤ every 15 min) | `src/main/java/com/gearadvisor/GearAdvisorPlugin.java` |
 | Settings (account mode, budget, time limit, keep-list, bank marks, live prices + warning) | `GearAdvisorConfig.java` |
 | Live price mode (prices.runescape.wiki, injected OkHttp/Gson, streamed) | `LivePrices.java` |
-| Bank overlay | `ui/GearOverlay.java`, marks per analysis in `ui/BankMarks.java` |
+| Bank overlay (Find: dim the rest, frame the asked-for items; optional red frame on sell items) | `ui/BankOverlay.java`; bank tabs per item read in `GearAdvisorPlugin.read` from the `BANK_TAB_n` varbits |
 | Budget and time limits | `engine/Limits.java` |
 | Owned gear grouping | `data/OwnedGear.java` |
 | Purposes and "at least as good" rules (one place) | `engine/Roles.java` |
@@ -56,13 +56,13 @@ not, sell these from the slot to pay for it". No merching or crafting-margin cha
 | Best owned set per style | `engine/Loadouts.java` |
 | Upgrade candidates, cost paths (GE first, shop, make only when unbuyable, drop effort), stacks, slot tracks, picks, Overall order, affordability | `engine/Upgrades.java`; one result in `Upgrade.java`, tracks in `Analysis.Track`; price snapshot in `Prices.java` |
 | What selling an item brings in (GE after tax, dismantle and sell parts, alch) | `engine/Worth.java` (Sell tab and slot sales alike) |
-| Upgrades tab filters (view, weapon type, target, skill) | `engine/Focus.java`; stored as hidden settings `focus*`; boxes in `ui/GearPanel.java` |
+| Upgrades tab filters (Combat: target, searched monster, style; Skilling: skill, activity) | `engine/Focus.java`; activities per skill in `engine/Activity.java`; stored as hidden settings `focus*`; boxes and the monster search in `ui/GearPanel.java` |
 | Monsters per content focus, bosses, styles that can hit them, chosen boss phases | `pipeline/curated/monsters.json`, read by `Monsters.kt`; `data/Monster.java` |
 | Dismantle flag (Wiki infobox options, via search) | `WikiClient.searchTitles`, `DISMANTLE_SEARCH` in `Main.kt`; `GearItem.dismantles` |
 | Account mode, levels, disposal | `engine/AccountType.java`, `PlayerState.java`, `Disposal.java` |
 | Engine fixture banks (every account mode) | `src/test/java/com/gearadvisor/engine/EngineTest.java` |
 | DPS hand-worked cases; the Wiki calculator's own cases; upgrade paths with made-up prices | `DpsTest.java`, `CalculatorCasesTest.java`, `UpgradesTest.java` |
-| Side panel (tabs: Upgrades, Sell, Unlocks, Gear) | `ui/GearPanel.java` |
+| Side panel (tabs: Upgrades, Sell, Gear) | `ui/GearPanel.java`; colours and widgets in `ui/Look.java` (Swing HTML counts a CSS px as 4/3 of a pixel: `Look.text` corrects it); equipment grid in `ui/EquipmentGrid.java` |
 | The bundled dataset | `src/main/resources/com/gearadvisor/dataset.json` (written by the pipeline; never edit by hand) |
 | Hub manifest; Hub icon | `runelite-plugin.properties`; `icon.png` (48×72, drawn in code, no game art) |
 | Release steps, in-client checklist, Hub rules self-review, data refresh routine | `docs/RELEASE.md` |

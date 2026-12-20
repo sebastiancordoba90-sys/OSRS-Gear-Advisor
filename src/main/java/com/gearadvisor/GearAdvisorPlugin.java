@@ -10,8 +10,7 @@ import com.gearadvisor.engine.Focus;
 import com.gearadvisor.engine.Limits;
 import com.gearadvisor.engine.PlayerState;
 import com.gearadvisor.engine.Prices;
-import com.gearadvisor.ui.BankMarks;
-import com.gearadvisor.ui.GearOverlay;
+import com.gearadvisor.ui.BankOverlay;
 import com.gearadvisor.ui.GearPanel;
 import com.gearadvisor.ui.Icons;
 import com.google.gson.Gson;
@@ -21,6 +20,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -86,7 +86,7 @@ public class GearAdvisorPlugin extends Plugin
 	@Inject private GearAdvisorConfig config;
 	@Inject private ConfigManager configManager;
 	@Inject private OverlayManager overlayManager;
-	@Inject private GearOverlay overlay;
+	@Inject private BankOverlay overlay;
 	@Inject private OkHttpClient okHttpClient;
 	@Inject private Gson gson;
 
@@ -111,7 +111,9 @@ public class GearAdvisorPlugin extends Plugin
 	private volatile long liveAt;
 	private volatile boolean liveQueued;
 	private volatile boolean panelOpen;
-	private volatile BankMarks marks = BankMarks.NONE;
+	/** Canonical item id → bank tab (1-9, 0 the main tab), from the last bank read. */
+	private volatile Map<Integer, Integer> bankTabs = Collections.emptyMap();
+	private volatile boolean monstersSent;
 	private LivePrices live;
 	private ScheduledFuture<?> pending;
 	private GearPanel panel;
@@ -126,8 +128,8 @@ public class GearAdvisorPlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
-		panel = new GearPanel();
-		panel.setListeners(this::keep, this::unkeep, this::setFocus, open ->
+		panel = new GearPanel(itemManager);
+		panel.setListeners(this::keep, this::unkeep, this::setFocus, overlay::setFind, open ->
 		{
 			panelOpen = open;
 			if (open)
@@ -138,7 +140,6 @@ public class GearAdvisorPlugin extends Plugin
 		nav = NavigationButton.builder().tooltip("Gear Advisor").icon(Icons.nav()).priority(7).panel(panel).build();
 		clientToolbar.addNavigation(nav);
 		live = new LivePrices(okHttpClient, gson);
-		overlay.setMarks(() -> marks);
 		overlayManager.add(overlay);
 		clientThread.invokeLater(this::readAll);   // switched on mid-session: no login events will come
 	}
@@ -193,6 +194,7 @@ public class GearAdvisorPlugin extends Plugin
 		livePrices = null;
 		liveAt = 0;
 		panel = null;
+		monstersSent = false;
 	}
 
 	@Subscribe
@@ -223,8 +225,12 @@ public class GearAdvisorPlugin extends Plugin
 		int[] ids = new int[items.length];
 		int[] qty = new int[items.length];
 		int n = 0;
-		for (Item it : items)
+		boolean bank = id == InventoryID.BANK;
+		int[] tabEnds = bank ? tabEnds() : null;
+		Map<Integer, Integer> tabs = bank ? new HashMap<>() : null;
+		for (int i = 0; i < items.length; i++)
 		{
+			Item it = items[i];
 			if (it.getId() < 0 || it.getQuantity() <= 0 || it.getId() == ItemID.BANK_FILLER)   // empty slots
 			{
 				continue;
@@ -235,9 +241,46 @@ public class GearAdvisorPlugin extends Plugin
 			}
 			ids[n] = itemManager.canonicalize(it.getId());  // client thread: unnotes
 			qty[n++] = it.getQuantity();
+			if (bank)
+			{
+				tabs.putIfAbsent(ids[n - 1], tabOf(i, tabEnds));
+			}
 		}
 		containers.put(id, new int[][]{Arrays.copyOf(ids, n), Arrays.copyOf(qty, n)});
+		if (bank)
+		{
+			bankTabs = Collections.unmodifiableMap(tabs);
+		}
 	}
+
+	/** Client thread. Where each bank tab's slots end: the bank lists tab 1's items first, then 2 … 9, then the rest. */
+	private int[] tabEnds()
+	{
+		int[] ends = new int[TAB_VARBITS.length];
+		int at = 0;
+		for (int t = 0; t < TAB_VARBITS.length; t++)
+		{
+			at += client.getVarbitValue(TAB_VARBITS[t]);
+			ends[t] = at;
+		}
+		return ends;
+	}
+
+	private static int tabOf(int slot, int[] ends)
+	{
+		for (int t = 0; t < ends.length; t++)
+		{
+			if (slot < ends[t])
+			{
+				return t + 1;
+			}
+		}
+		return 0;
+	}
+
+	private static final int[] TAB_VARBITS = {VarbitID.BANK_TAB_1, VarbitID.BANK_TAB_2, VarbitID.BANK_TAB_3,
+		VarbitID.BANK_TAB_4, VarbitID.BANK_TAB_5, VarbitID.BANK_TAB_6, VarbitID.BANK_TAB_7, VarbitID.BANK_TAB_8,
+		VarbitID.BANK_TAB_9};
 
 	@Subscribe
 	public void onStatChanged(StatChanged e)
@@ -279,7 +322,9 @@ public class GearAdvisorPlugin extends Plugin
 		unlocks = 0;
 		unlocksRead = false;   // prices aren't per account, but unlocks and quests are: read them again at the next login
 		questsDone = null;
-		marks = BankMarks.NONE;
+		bankTabs = Collections.emptyMap();
+		overlay.setSell(new int[0]);
+		overlay.setFind(new int[0]);
 	}
 
 	private synchronized void schedule()
@@ -323,9 +368,15 @@ public class GearAdvisorPlugin extends Plugin
 			Set<String> keep = keepList();
 			Limits limits = account.ironman() ? new Limits(0, config.maxHours()) : new Limits(config.budget(), 0);
 			Prices live = config.precisePrices() ? livePrices : null;
-			Focus focus = Focus.parse(config.focusView(), config.focusTarget(), config.focusWeapon(), config.focusSkill());
+			Focus focus = Focus.parse(config.focusView(), config.focusTarget(), config.focusMonster(),
+				config.focusSkill(), config.focusActivity());
 			Analysis result = en.analyse(player, ids, qty, keep, prices.withLive(live), limits, focus);
-			marks = BankMarks.of(result);
+			int[] sell = new int[result.redundant.size()];
+			for (int i = 0; i < sell.length; i++)
+			{
+				sell[i] = result.redundant.get(i).item.id;
+			}
+			overlay.setSell(sell);
 			String limitLabel = limits.budgetGp > 0 ? "Budget " + String.format("%,d", limits.budgetGp) + " gp"
 				: limits.maxHours > 0 ? "Up to " + (int) limits.maxHours + " h each" : null;
 			String priceLabel = live != null ? "live Wiki prices, " + Math.max(0, (System.currentTimeMillis() - liveAt)
@@ -334,10 +385,17 @@ public class GearAdvisorPlugin extends Plugin
 			boolean bankSeen = containers.containsKey(InventoryID.BANK) || !account.hasBank();
 			Dataset ds = en.dataset();
 			GearPanel p = panel;
+			Map<Integer, Integer> tabs = bankTabs;
 			if (p != null)
 			{
+				if (!monstersSent)
+				{
+					monstersSent = true;
+					List<String> bosses = ds.monsterNames(true), others = ds.monsterNames(false);
+					SwingUtilities.invokeLater(() -> p.setMonsters(bosses, others));
+				}
 				SwingUtilities.invokeLater(() -> p.show(result, bankSeen, ds.size(), ds.generated(), limitLabel, keep,
-					priceLabel));
+					priceLabel, tabs));
 			}
 		}
 		catch (Exception ex)
@@ -462,8 +520,9 @@ public class GearAdvisorPlugin extends Plugin
 	{
 		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusView", f.view.name());
 		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusTarget", f.target.name());
-		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusWeapon", f.weapon.name());
+		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusMonster", f.monster == null ? "" : f.monster);
 		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusSkill", f.skill == null ? "" : f.skill);
+		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusActivity", f.activity == null ? "" : f.activity);
 	}
 
 	private void keep(String name)

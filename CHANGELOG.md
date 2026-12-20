@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Usable panel (after the second in-client test):
+  - Item icons everywhere; a combat style shows your setup as the in-game equipment grid; upgrades are cards coloured
+    by whether you can afford them, with the details a click away.
+  - Filters: Combat or Skilling. Combat: bosses, monsters or both, a search box to pick one monster by name (every
+    style is then judged on it; a style that can't hit it says so), and a style (All, Melee, Ranged, Magic). Skilling: a
+    skill, then General or an activity (Motherlode Mine, Shooting stars, Tempoross, Barbarian fishing, Aerial fishing,
+    Wintertodt, Tithe Farm, Mahogany Homes, axe or felling axe), which keeps only the gear that matters there.
+  - The weapon-type filter is gone.
+  - Finding items: **Find** on a Sell item, on a slot's sales and on Gear icons dims the rest of the bank and frames
+    those items in yellow; the panel says which bank tab each is in.
+  - The tier letters on bank items (E / M / L / X) are gone; the red sell mark is now a frame and off by default.
+  - The Unlocks tab is folded into Upgrades ("Earned in game"); the Gear tab has a name filter.
+  - Text wraps inside the sidebar (Swing HTML widths were a third too wide).
+
 - Progression, not trading (after the first in-client test):
   - Upgrades tab: **Show** Overall / Melee / Ranged / Magic / Skilling, with filters that depend on it (weapon type and
     target for a combat style, skill for skilling). Overall lists each group's best next step, affordable first.

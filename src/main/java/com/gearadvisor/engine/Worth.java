@@ -32,9 +32,9 @@ final class Worth
 			{
 				long net = sell - Prices.tax(sell);
 				return new Step(Kind.SELL, name + " (GE, after tax" + (prices.slowToSell(r.id, qty) ? ", slow to sell" : "")
-					+ ")", net * qty, 0);
+					+ ")", net * qty, 0, r.id);
 			}
-			return new Step(Kind.SELL, name + " (GE; no price yet)", 0, 0);
+			return new Step(Kind.SELL, name + " (GE; no price yet)", 0, 0, r.id);
 		}
 		Source recipe = r.dismantles ? recipe(r) : null;
 		if (recipe != null)
@@ -53,18 +53,18 @@ final class Worth
 			String into = String.join(" + ", parts);
 			if (iron)
 			{
-				return new Step(Kind.DISMANTLE, name + " (back into " + into + ")", 0, 0);
+				return new Step(Kind.DISMANTLE, name + " (back into " + into + ")", 0, 0, r.id);
 			}
 			if (gp > 0)
 			{
-				return new Step(Kind.DISMANTLE, name + " and sell the " + into + " (GE, after tax)", gp * qty, 0);
+				return new Step(Kind.DISMANTLE, name + " and sell the " + into + " (GE, after tax)", gp * qty, 0, r.id);
 			}
 		}
 		if (r.alch > 0)
 		{
-			return new Step(Kind.ALCH, name, (long) r.alch * qty, 0);
+			return new Step(Kind.ALCH, name, (long) r.alch * qty, 0, r.id);
 		}
-		return new Step(Kind.DROP, name + (r.tradeable ? "" : " (untradeable: drop or store)"), 0, 0);
+		return new Step(Kind.DROP, name + (r.tradeable ? "" : " (untradeable: drop or store)"), 0, 0, r.id);
 	}
 
 	/** The recipe a Dismantle option reverses: the item's first one. */

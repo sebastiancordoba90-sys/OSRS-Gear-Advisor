@@ -110,6 +110,21 @@ public final class Dataset
 		return monsters.get(name);
 	}
 
+	/** Every monster's name, bosses or the rest, sorted: what the panel's monster search offers. */
+	public List<String> monsterNames(boolean bosses)
+	{
+		List<String> out = new ArrayList<>();
+		for (Monster m : monsters.values())
+		{
+			if (m.boss() == bosses)
+			{
+				out.add(m.name);
+			}
+		}
+		Collections.sort(out, String.CASE_INSENSITIVE_ORDER);
+		return out;
+	}
+
 	/** The general reference monsters combat upgrades are judged against. */
 	public List<Monster> referenceMonsters()
 	{

@@ -33,7 +33,7 @@ import java.util.TreeMap;
  * gain per million gp for mains, gain per hour for ironmen.
  * <ul>
  * <li><b>Combat gain</b>: average DPS with the item in your best owned set for the style, against the monsters your
- * focus picks (any: the general reference set; bosses; everything else), narrowed to a weapon type if you chose one.</li>
+ * focus picks: one monster you searched for, else bosses, other monsters, or both (the general reference set).</li>
  * <li><b>Main cost</b>: the GE price when it can be bought, or a coin shop when that's cheaper; parts and making it only
  * when the item itself can't be bought.</li>
  * <li><b>Selling for a slot</b>: the items the upgrade replaces, and ones already unused in that slot (GE after tax;
@@ -90,7 +90,6 @@ final class Upgrades
 		this.player = player;
 		this.prices = prices;
 		this.combat = new Combat(player);
-		this.combat.weapon = focus.weapon;   // a weapon type narrows only its own style
 		this.iron = player.account.ironman();
 		this.ownedIds = ownedIds;
 		this.bySlot = bySlot;
@@ -135,13 +134,18 @@ final class Upgrades
 	}
 
 	/**
-	 * The monsters a style's DPS is averaged over: the general reference set, unless your focus narrows this style to
-	 * bosses or to everything else; either way only monsters the style can hit (Zulrah is out of melee reach).
+	 * The monsters a style's DPS is averaged over: the one you searched for, else the bosses or other monsters your
+	 * focus picks, else the general reference set; only monsters the style can hit (Zulrah is out of melee reach).
 	 */
 	private List<Monster> monsters(Style s)
 	{
-		int hit = s == Style.MELEE ? Monster.HIT_MELEE : s == Style.RANGED ? Monster.HIT_RANGED : Monster.HIT_MAGIC;
-		Focus.Target t = focus.narrows(s) ? focus.target : Focus.Target.ANY;
+		int hit = hit(s);
+		Monster one = focus.monster == null ? null : ds.monster(focus.monster);
+		if (one != null)
+		{
+			return List.of(one);   // judged on it even when this style can't reach it: reaches() keeps it out
+		}
+		Focus.Target t = focus.target;
 		List<Monster> out = new ArrayList<>();
 		for (Monster m : t == Focus.Target.ANY ? ds.referenceMonsters() : ds.focusMonsters())
 		{
@@ -151,6 +155,18 @@ final class Upgrades
 			}
 		}
 		return out.isEmpty() ? ds.referenceMonsters() : out;
+	}
+
+	private static int hit(Style s)
+	{
+		return s == Style.MELEE ? Monster.HIT_MELEE : s == Style.RANGED ? Monster.HIT_RANGED : Monster.HIT_MAGIC;
+	}
+
+	/** Whether the style can hit the monster you searched for (always, without one). */
+	private boolean reaches(Style s)
+	{
+		Monster one = focus.monster == null ? null : ds.monster(focus.monster);
+		return one == null || one.hitBy(hit(s));
 	}
 
 	/** Your best owned set per style and its average DPS over the monsters it's judged against. */
@@ -169,7 +185,8 @@ final class Upgrades
 			}
 			String prayer = s == Style.MELEE ? combat.meleePrayer : s == Style.RANGED ? combat.rangedPrayer
 				: combat.magicPrayer;
-			out.add(new Analysis.Setup(label(s), baseDps.get(s), Collections.unmodifiableList(items), prayer));
+			out.add(new Analysis.Setup(label(s), reaches(s) ? baseDps.get(s) : 0, Collections.unmodifiableList(items),
+				prayer));
 		}
 		return out;
 	}
@@ -187,11 +204,24 @@ final class Upgrades
 		Map<String, List<Upgrade>> groups = new LinkedHashMap<>();
 		for (Style s : Style.values())
 		{
-			groups.put(label(s), combat(s));
+			groups.put(label(s), reaches(s) ? combat(s) : Collections.emptyList());
 		}
 		Map<String, List<Upgrade>> skills = new TreeMap<>();
 		tools(skills);
 		outfits(skills);
+		Activity act = focus.skill == null || focus.activity == null ? null : Activity.find(focus.skill, focus.activity);
+		if (act != null && skills.containsKey(act.skill))
+		{
+			List<Upgrade> kept = new ArrayList<>();
+			for (Upgrade u : skills.get(act.skill))
+			{
+				if (act.uses(u.slot))
+				{
+					kept.add(u);
+				}
+			}
+			skills.put(act.skill, kept);
+		}
 		groups.putAll(skills);
 		Result r = new Result();
 		groups.forEach((group, all) ->
@@ -627,7 +657,7 @@ final class Upgrades
 				if (sale.gp > 0)
 				{
 					replacedGp += sale.gp;
-					sales.add(new Step(sale.kind, sale.what + ", replaced in your setup", sale.gp, 0));
+					sales.add(new Step(sale.kind, sale.what + ", replaced in your setup", sale.gp, 0, sale.itemId));
 				}
 			}
 		}
@@ -640,7 +670,7 @@ final class Upgrades
 				if (sale.gp > 0)
 				{
 					unusedGp += sale.gp;
-					sales.add(new Step(sale.kind, sale.what + ", already unused", sale.gp, 0));
+					sales.add(new Step(sale.kind, sale.what + ", already unused", sale.gp, 0, sale.itemId));
 				}
 			}
 		}
@@ -760,7 +790,7 @@ final class Upgrades
 		if (price > 0)
 		{
 			long gp = (long) price * qty;
-			best = new Path(List.of(new Step(Kind.BUY, times(qty, g.name), -gp, 0)), gp, 0);
+			best = new Path(List.of(new Step(Kind.BUY, times(qty, g.name), -gp, 0, g.id)), gp, 0);
 		}
 		for (Source s : g.sources)
 		{
@@ -768,7 +798,7 @@ final class Upgrades
 			if (s.type == Source.Type.SHOP && coins(s) && s.price > 0)
 			{
 				long gp = (long) s.price * qty;
-				p = new Path(List.of(new Step(Kind.SHOP, times(qty, g.name) + " (" + s.from + ")", -gp, 0)), gp, 0);
+				p = new Path(List.of(new Step(Kind.SHOP, times(qty, g.name) + " (" + s.from + ")", -gp, 0, g.id)), gp, 0);
 			}
 			else if (s.type == Source.Type.MAKE && price <= 0 && qty == 1 && skillsMet(s))
 			{   // recipes for stacks make several at once and the Wiki rows don't say how many: price those on the GE
@@ -802,9 +832,11 @@ final class Upgrades
 			}
 			long cost = (long) each * s.quantities[i];
 			gp += cost;
-			steps.add(new Step(Kind.BUY, (s.quantities[i] > 1 ? s.quantities[i] + " × " : "") + s.materials[i], -cost, 0));
+			steps.add(new Step(Kind.BUY, (s.quantities[i] > 1 ? s.quantities[i] + " × " : "") + s.materials[i], -cost, 0,
+				s.materialIds[i]));
 		}
-		steps.add(new Step(Kind.MAKE, g.name + (have.isEmpty() ? "" : " from your " + String.join(", ", have)), 0, 0));
+		steps.add(new Step(Kind.MAKE, g.name + (have.isEmpty() ? "" : " from your " + String.join(", ", have)), 0, 0,
+			g.id));
 		return new Path(steps, gp, 0);
 	}
 
@@ -879,7 +911,7 @@ final class Upgrades
 			gp += p.gp;
 			hours += p.hours;
 		}
-		steps.add(new Step(Kind.MAKE, g.name, 0, 0));
+		steps.add(new Step(Kind.MAKE, g.name, 0, 0, g.id));
 		return new Path(steps, gp, hours);
 	}
 

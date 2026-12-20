@@ -1,186 +1,179 @@
 package com.gearadvisor.ui;
 
 import com.gearadvisor.data.GearItem;
+import com.gearadvisor.data.Slot;
+import com.gearadvisor.engine.Activity;
 import com.gearadvisor.engine.Analysis;
 import com.gearadvisor.engine.Focus;
 import com.gearadvisor.engine.Upgrade;
 import java.awt.BorderLayout;
-import java.awt.Font;
+import java.awt.Color;
+import java.awt.Cursor;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.GridLayout;
+import java.awt.Insets;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import javax.swing.BorderFactory;
-import javax.swing.BoxLayout;
+import javax.swing.ButtonGroup;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JToggleButton;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.PluginPanel;
+import net.runelite.client.ui.components.IconTextField;
 import net.runelite.client.ui.components.materialtabs.MaterialTab;
 import net.runelite.client.ui.components.materialtabs.MaterialTabGroup;
 
 /**
- * The side panel, in four tabs:
+ * The side panel, in three tabs:
  * <ul>
- * <li><b>Upgrades</b>: what to show (Overall, Melee, Ranged, Magic, Skilling) and its filters (weapon type and target
- * for a combat style, a skill for skilling). Overall lists the best next upgrade per style and skill in priority order;
- * the others show, slot by slot, what you use now and every step above it with its cost, what you can sell from that
- * slot to pay for it, and whether your cash covers it.</li>
- * <li><b>Sell</b> ("Clear out" for ironmen): gear made redundant by better gear you own, with a Keep button, and your
- * keep-list.</li>
- * <li><b>Unlocks</b>: upgrades with no coin or time cost to rank (point shops, minigames, untradeable recipes), with
- * what they need.</li>
- * <li><b>Gear</b>: what you own by slot, with its progression tier.</li>
+ * <li><b>Upgrades</b>: Combat or Skilling. Combat: bosses, monsters or both, a search for one monster, and a style
+ * (all, melee, ranged, magic). All styles shows the best next upgrades and your setups; one style shows its setup as
+ * the in-game equipment grid: click a slot for every step above what you wear there, its cost, whether you can afford
+ * it, and what you can sell from that slot. Skilling: a skill and an activity in it.</li>
+ * <li><b>Sell</b> ("Clear out" for ironmen): gear outdone by gear you own, most valuable first, each with where it is in
+ * your bank, Find (picks it out in the bank) and Keep.</li>
+ * <li><b>Gear</b>: everything you own as icons, with a name filter; click one to find it in the bank.</li>
  * </ul>
  * Built on the Swing thread from one analysis; nothing here touches the game.
  */
 public final class GearPanel extends PluginPanel
 {
-	private static final String GREY = "#9a9a9a";
-	private static final String GAIN = "#7fc97f";
-	private static final String OK = "#7fc97f", MAYBE = "#e0b040", NO = "#e06666";
+	private static final String COMBAT = "Combat", SKILLING = "Skilling", ALL_SKILLS = "All skills";
+	private static final int MATCHES = 8;
 
-	private final JLabel status = new JLabel("Open your bank to scan your gear.");
-	private final JPanel gear = column(), upgrades = column(), sell = column(), unlocks = column();
+	private final ItemManager items;
+	private final JLabel title = Look.bold("Gear Advisor", Color.WHITE);
+	private final JLabel status = Look.text("Open your bank so I can see your gear.", Look.WIDTH - 12, Look.MUTED,
+		true);
+	private final JPanel findBar = new JPanel(new BorderLayout(6, 0));
+	private final JLabel findText = Look.text("", Look.WIDTH - 70, Color.BLACK, true);
+	private final JPanel upgrades = Look.column(null), sell = Look.column(null), gear = Look.column(null);
 	private final MaterialTab sellTab;
+
+	// filters: built once and re-arranged, so typing survives a new analysis
+	private final JPanel filters = Look.column(null);
+	private final JComboBox<String> area = new JComboBox<>(new String[]{COMBAT, SKILLING});
+	private final JComboBox<Focus.Target> target = new JComboBox<>(Focus.Target.values());
+	private final IconTextField search = new IconTextField();
+	private final JPanel matches = Look.column(null);
+	private final JToggleButton[] styles = new JToggleButton[4];
+	private static final Focus.View[] STYLE_VIEWS = {Focus.View.OVERALL, Focus.View.MELEE, Focus.View.RANGED,
+		Focus.View.MAGIC};
+	private final JComboBox<String> skill = new JComboBox<>();
+	private final JComboBox<String> activity = new JComboBox<>();
+	private final IconTextField gearFilter = new IconTextField();
+	private boolean syncing;   // setting the filters from an analysis: not a choice of yours
+	private Focus focus = Focus.OVERALL;
+	private List<String> bosses = Collections.emptyList(), others = Collections.emptyList();
+	private Set<String> bossSet = Collections.emptySet();
+
 	private Consumer<String> onKeep = n -> { };
 	private Consumer<String> onUnkeep = n -> { };
 	private Consumer<Boolean> onVisible = v -> { };
 	private Consumer<Focus> onFocus = f -> { };
-	private final JComboBox<Focus.View> view = new JComboBox<>(Focus.View.values());
-	private final JComboBox<Focus.Weapon> weapon = new JComboBox<>();
-	private final JComboBox<Focus.Target> target = new JComboBox<>(Focus.Target.values());
-	private final JComboBox<String> skill = new JComboBox<>();
-	private final JPanel filters = new JPanel(new GridLayout(0, 1, 0, 2));
-	private boolean syncing;   // filling the boxes from an analysis: not a choice of yours
+	private Consumer<int[]> onFind = ids -> { };
 
-	public GearPanel()
+	private Analysis last;
+	private Set<String> lastKeep = Collections.emptySet();
+	private Map<Integer, Integer> tabs = Collections.emptyMap();
+	private final Map<String, Slot> chosenSlot = new HashMap<>();   // per combat style
+	private final Set<String> open = new HashSet<>();               // cards showing their details
+	private final Set<Integer> finding = new LinkedHashSet<>();     // item ids picked out in the bank
+
+	public GearPanel(ItemManager items)
 	{
-		setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-		status.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
+		this.items = items;
+		setLayout(new BorderLayout(0, 6));
+		JPanel top = Look.column(null);
+		title.setAlignmentX(LEFT_ALIGNMENT);
 		status.setAlignmentX(LEFT_ALIGNMENT);
+		top.add(title);
+		top.add(status);
+		findBar.setBackground(new Color(255, 215, 60));
+		findBar.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 4));
+		findBar.setAlignmentX(LEFT_ALIGNMENT);
+		findBar.add(findText, BorderLayout.CENTER);
+		findBar.add(button("Stop", "Show the whole bank again", () -> find(Collections.emptySet())), BorderLayout.EAST);
+		findBar.setVisible(false);
+		top.add(Look.gap(4));
+		top.add(Look.fit(findBar));
+
 		JPanel display = new JPanel(new BorderLayout());
-		display.setAlignmentX(LEFT_ALIGNMENT);
-		MaterialTabGroup tabs = new MaterialTabGroup(display);
-		tabs.setLayout(new GridLayout(1, 4, 2, 0));
-		tabs.setAlignmentX(LEFT_ALIGNMENT);
-		JPanel upgradesPage = column();
-		filters.setOpaque(false);
-		filters.setAlignmentX(LEFT_ALIGNMENT);
-		filters.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
-		upgrades.setAlignmentX(LEFT_ALIGNMENT);
+		display.setOpaque(false);
+		MaterialTabGroup tabGroup = new MaterialTabGroup(display);
+		tabGroup.setLayout(new FlowLayout(FlowLayout.LEFT, 6, 0));   // each tab as wide as its name
+		JPanel upgradesPage = Look.column(null);
+		filters.setBorder(BorderFactory.createEmptyBorder(6, 0, 2, 0));
 		upgradesPage.add(filters);
 		upgradesPage.add(upgrades);
-		for (JComboBox<?> box : new JComboBox<?>[]{view, weapon, target, skill})
+		buildFilters();
+		JPanel gearPage = Look.column(null);
+		gearFilter.setIcon(IconTextField.Icon.SEARCH);
+		gearFilter.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		gearFilter.setHoverBackgroundColor(ColorScheme.DARK_GRAY_HOVER_COLOR);
+		gearFilter.setToolTipText("Type part of an item's name");
+		gearFilter.getDocument().addDocumentListener(onType(this::fillGear));
+		gearFilter.addClearListener(this::fillGear);
+		gearPage.add(Look.gap(6));
+		gearPage.add(sized(gearFilter));
+		gearPage.add(gear);
+		MaterialTab upgradesTab = new MaterialTab("Upgrades", tabGroup, upgradesPage);
+		sellTab = new MaterialTab("Sell", tabGroup, sell);
+		MaterialTab gearTab = new MaterialTab("Gear", tabGroup, gearPage);
+		for (MaterialTab t : new MaterialTab[]{upgradesTab, sellTab, gearTab})
 		{
-			box.setFocusable(false);
-			box.addActionListener(e -> chosen());
+			tabGroup.addTab(t);
 		}
-		view.setToolTipText("What to show: the best next step overall, one combat style, or skilling");
-		weapon.setToolTipText("Only weapons of this type (the rest of the set follows)");
-		target.setToolTipText("The monsters DPS is judged against");
-		skill.setToolTipText("One skill, or every skill");
-		MaterialTab upgradesTab = new MaterialTab("Upgrades", tabs, upgradesPage);
-		sellTab = new MaterialTab("Sell", tabs, sell);
-		tabs.addTab(upgradesTab);
-		tabs.addTab(sellTab);
-		tabs.addTab(new MaterialTab("Unlocks", tabs, unlocks));
-		tabs.addTab(new MaterialTab("Gear", tabs, gear));
-		tabs.select(upgradesTab);
-		add(status);
-		add(tabs);
-		add(display);
+		tabGroup.select(upgradesTab);
+		top.add(Look.gap(6));
+		tabGroup.setAlignmentX(LEFT_ALIGNMENT);
+		top.add(tabGroup);
+		add(top, BorderLayout.NORTH);
+		add(display, BorderLayout.CENTER);
+		layoutFilters();
 	}
 
 	/**
 	 * keep: an item's name to add to the keep-list; unkeep: one to take off it; focus: the Upgrades filters changed;
-	 * visible: the panel opened or closed.
+	 * find: item ids to pick out in the bank (empty to stop); visible: the panel opened or closed.
 	 */
 	public void setListeners(Consumer<String> keep, Consumer<String> unkeep, Consumer<Focus> focus,
-		Consumer<Boolean> visible)
+		Consumer<int[]> find, Consumer<Boolean> visible)
 	{
 		onKeep = keep;
 		onUnkeep = unkeep;
 		onFocus = focus;
+		onFind = find;
 		onVisible = visible;
 	}
 
-	/** A filter box changed: the dependent boxes follow the view, then the plugin runs the analysis again. */
-	private void chosen()
+	/** The names the monster search offers. Call on the Swing thread. */
+	public void setMonsters(List<String> bosses, List<String> others)
 	{
-		if (syncing)
-		{
-			return;
-		}
-		Focus.View v = (Focus.View) view.getSelectedItem();
-		Focus.Weapon w = (Focus.Weapon) weapon.getSelectedItem();
-		Focus.Target t = (Focus.Target) target.getSelectedItem();
-		Object sk = skill.getSelectedItem();
-		Focus f = new Focus(v, t, w, sk == null || skill.getSelectedIndex() == 0 ? null : sk.toString());
-		layoutFilters(f, null);
-		onFocus.accept(f);
-	}
-
-	/** Shows the boxes this view uses, with the weapon types of its style; skills are refilled when given. */
-	private void layoutFilters(Focus f, List<String> skills)
-	{
-		syncing = true;
-		try
-		{
-			view.setSelectedItem(f.view);
-			weapon.removeAllItems();
-			weapon.addItem(Focus.Weapon.ANY);
-			for (Focus.Weapon w : Focus.Weapon.values())
-			{
-				if (w.view == f.view)
-				{
-					weapon.addItem(w);
-				}
-			}
-			weapon.setSelectedItem(f.weapon);
-			target.setSelectedItem(f.target);
-			if (skills != null)
-			{
-				skill.removeAllItems();
-				skill.addItem("Every skill");
-				skills.forEach(skill::addItem);
-			}
-			skill.setSelectedItem(f.skill == null ? "Every skill" : f.skill);
-			filters.removeAll();
-			filters.add(labelled("Show", view));
-			if (f.view.combat())
-			{
-				filters.add(labelled("Weapon", weapon));
-				filters.add(labelled("Against", target));
-			}
-			else if (f.view == Focus.View.SKILLING)
-			{
-				filters.add(labelled("Skill", skill));
-			}
-			filters.revalidate();
-			filters.repaint();
-		}
-		finally
-		{
-			syncing = false;
-		}
-	}
-
-	private static JPanel labelled(String text, JComponent box)
-	{
-		JPanel p = new JPanel(new BorderLayout(6, 0));
-		p.setOpaque(false);
-		JLabel l = new JLabel(text);
-		l.setPreferredSize(new java.awt.Dimension(52, l.getPreferredSize().height));
-		p.add(l, BorderLayout.WEST);
-		p.add(box, BorderLayout.CENTER);
-		return p;
+		this.bosses = bosses;
+		this.others = others;
+		this.bossSet = new HashSet<>(bosses);
 	}
 
 	@Override
@@ -198,90 +191,473 @@ public final class GearPanel extends PluginPanel
 	/**
 	 * Call on the Swing thread.
 	 *
-	 * @param limits   "Budget 5.00m", "Up to 10 h" or null
+	 * @param limits   "Budget 5,000,000 gp", "Up to 10 h each" or null
 	 * @param keepList names on your keep-list
 	 * @param prices   where prices came from, for the status line
+	 * @param bankTabs canonical item id → bank tab (1-9; 0 the main tab) from the last time the bank was open
 	 */
 	public void show(Analysis a, boolean bankSeen, int datasetSize, String generated, String limits,
-		Set<String> keepList, String prices)
+		Set<String> keepList, String prices, Map<Integer, Integer> bankTabs)
 	{
+		last = a;
+		lastKeep = keepList;
+		tabs = bankTabs;
 		boolean iron = a.player.account.ironman();
-		status.setText("<html>" + a.player.account + " · " + a.gearCount() + " gear items"
-			+ (bankSeen ? "" : " (open your bank to include it)")
-			+ (a.player.levelsKnown() ? "" : "<br>Waiting for your levels before suggesting sales and upgrades.")
-			+ "<br><font color='" + GREY + "'>Wiki data " + generated + " · " + datasetSize + " items known · "
-			+ escape(prices) + "</font></html>");
+		title.setText("Gear Advisor · " + a.player.account);
+		status.setText("<html><div style='width:" + (Look.WIDTH - 12) * 3 / 4 + "px'>"
+			+ (a.player.levelsKnown() ? "Cash <font color='" + Look.hex(Look.MAYBE) + "'>" + gp(a.cash) + "</font> · " : "")
+			+ a.gearCount() + " gear items" + (bankSeen ? "" : " · <font color='" + Look.hex(Look.MAYBE)
+			+ "'>open your bank to include it</font>") + (limits != null ? " · " + Look.escape(limits) : "")
+			+ "<br>Wiki data " + generated + " · " + Look.escape(prices) + "</div></html>");
 		sellTab.setText(iron ? "Clear out" : "Sell");
-		fillUpgrades(a, limits);
-		fillSell(a, keepList, iron);
-		fillUnlocks(a);
-		fillGear(a);
-		for (JPanel p : new JPanel[]{gear, upgrades, sell, unlocks})
+		if (!sameFilters(a.focus, focus))
 		{
-			p.revalidate();
-			p.repaint();
+			focus = a.focus;
+			syncFilters();
+		}
+		fillUpgrades();
+		fillSell(iron);
+		fillGear();
+	}
+
+	private static boolean sameFilters(Focus a, Focus b)
+	{
+		return a.toString().equals(b.toString());
+	}
+
+	private static void refresh(JComponent p)
+	{
+		p.revalidate();
+		p.repaint();
+	}
+
+	// ---- filters ---------------------------------------------------------------------------------------------------
+
+	private void buildFilters()
+	{
+		area.setFocusable(false);
+		area.setToolTipText("Gear for fighting, or skilling tools and outfits");
+		area.addActionListener(e -> chosen(SKILLING.equals(area.getSelectedItem())
+			? new Focus(Focus.View.SKILLING, null, null, null, null)
+			: new Focus(Focus.View.OVERALL, null, null, null, null)));
+		target.setFocusable(false);
+		target.setToolTipText("What your DPS is judged against when you haven't searched for one monster");
+		target.addActionListener(e ->
+		{
+			Focus.Target t = (Focus.Target) target.getSelectedItem();
+			String m = focus.monster != null && fits(focus.monster, t) ? focus.monster : null;
+			chosen(new Focus(focus.view, t, m, null, null));
+		});
+		search.setIcon(IconTextField.Icon.SEARCH);
+		search.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		search.setHoverBackgroundColor(ColorScheme.DARK_GRAY_HOVER_COLOR);
+		search.setToolTipText("Type a boss or monster, then pick it from the list");
+		search.getDocument().addDocumentListener(onType(this::showMatches));
+		search.addActionListener(e ->
+		{
+			List<String> m = matching(search.getText());
+			if (!m.isEmpty())
+			{
+				pickMonster(m.get(0));
+			}
+		});
+		search.addClearListener(() ->
+		{
+			if (!syncing && focus.monster != null)
+			{
+				chosen(new Focus(focus.view, focus.target, null, null, null));
+			}
+		});
+		ButtonGroup group = new ButtonGroup();
+		for (int i = 0; i < styles.length; i++)
+		{
+			Focus.View v = STYLE_VIEWS[i];
+			JToggleButton b = new JToggleButton(i == 0 ? "All" : v.label);
+			b.setFocusable(false);
+			b.setFont(Look.small());
+			b.setMargin(new Insets(2, 0, 2, 0));
+			b.setToolTipText(i == 0 ? "Every style: the best next upgrades and your setups" : "Your " + v.label
+				.toLowerCase(Locale.ROOT) + " setup and its upgrades, slot by slot");
+			b.addActionListener(e -> chosen(new Focus(v, focus.target, focus.monster, null, null)));
+			group.add(b);
+			styles[i] = b;
+		}
+		skill.addItem(ALL_SKILLS);
+		Activity.SKILLS.forEach(skill::addItem);
+		skill.setFocusable(false);
+		skill.setToolTipText("One skill, or every skill");
+		skill.addActionListener(e ->
+		{
+			Object s = skill.getSelectedItem();
+			chosen(new Focus(Focus.View.SKILLING, null, null, ALL_SKILLS.equals(s) ? null : (String) s, null));
+		});
+		activity.setFocusable(false);
+		activity.setToolTipText("General: all the skill's gear. An activity: only the gear that matters there.");
+		activity.addActionListener(e ->
+		{
+			Object s = activity.getSelectedItem();
+			chosen(new Focus(Focus.View.SKILLING, null, null, focus.skill,
+				s == null || Activity.GENERAL.equals(s) ? null : (String) s));
+		});
+	}
+
+	/** A filter changed: show it at once, then let the plugin run the analysis again. */
+	private void chosen(Focus f)
+	{
+		if (syncing)
+		{
+			return;
+		}
+		focus = f;
+		syncFilters();
+		onFocus.accept(f);
+	}
+
+	/** Sets every box from the focus, without counting as a choice. */
+	private void syncFilters()
+	{
+		syncing = true;
+		try
+		{
+			Focus f = focus;
+			area.setSelectedItem(f.view.combat() ? COMBAT : SKILLING);
+			target.setSelectedItem(f.target);
+			String text = f.monster == null ? "" : f.monster;
+			if (!text.equals(search.getText()))
+			{
+				search.setText(text);
+			}
+			for (int i = 0; i < styles.length; i++)
+			{
+				styles[i].setSelected(STYLE_VIEWS[i] == f.view);
+			}
+			skill.setSelectedItem(f.skill == null ? ALL_SKILLS : f.skill);
+			activity.removeAllItems();
+			if (f.skill != null)
+			{
+				Activity.of(f.skill).forEach(activity::addItem);
+				activity.setSelectedItem(f.activity == null ? Activity.GENERAL : f.activity);
+			}
+		}
+		finally
+		{
+			syncing = false;
+		}
+		matches.removeAll();
+		layoutFilters();
+	}
+
+	/** The rows the focus uses: Combat's target, search and style, or Skilling's skill and activity. */
+	private void layoutFilters()
+	{
+		filters.removeAll();
+		filters.add(labelled("Gear for", area));
+		if (focus.view.combat())
+		{
+			filters.add(Look.gap(3));
+			filters.add(labelled("Against", target));
+			filters.add(Look.gap(3));
+			filters.add(sized(search));
+			filters.add(matches);
+			filters.add(Look.gap(4));
+			JPanel row = new JPanel(new GridLayout(1, 4, 2, 0));
+			row.setOpaque(false);
+			for (JToggleButton b : styles)
+			{
+				row.add(b);
+			}
+			filters.add(sized(row));
+			filters.add(Look.gap(2));
+			filters.add(Look.hint(judgedOn()));
+		}
+		else
+		{
+			filters.add(Look.gap(3));
+			filters.add(labelled("Skill", skill));
+			if (focus.skill != null && activity.getItemCount() > 1)
+			{
+				filters.add(Look.gap(3));
+				filters.add(labelled("Activity", activity));
+			}
+		}
+		refresh(filters);
+	}
+
+	private String judgedOn()
+	{
+		if (focus.monster != null)
+		{
+			return "DPS judged against " + focus.monster + ".";
+		}
+		switch (focus.target)
+		{
+			case BOSSES:
+				return "DPS averaged over the bosses. Search to pick one.";
+			case OTHERS:
+				return "DPS averaged over common slayer and training monsters. Search to pick one.";
+			default:
+				return "DPS averaged over a mix of bosses and monsters. Search to pick one.";
 		}
 	}
 
-	private void fillUpgrades(Analysis a, String limits)
+	private boolean fits(String monster, Focus.Target t)
 	{
-		upgrades.removeAll();
-		List<String> skills = new ArrayList<>();
-		for (String g : a.tracks.keySet())
+		return t == Focus.Target.ANY || bossSet.contains(monster) == (t == Focus.Target.BOSSES);
+	}
+
+	/** Names for the search: those starting with what you typed first, then those containing it. */
+	private List<String> matching(String typed)
+	{
+		String q = typed.trim().toLowerCase(Locale.ROOT);
+		List<String> starts = new ArrayList<>(), contains = new ArrayList<>();
+		if (q.isEmpty())
 		{
-			if (!combat(g))
+			return starts;
+		}
+		Focus.Target t = (Focus.Target) target.getSelectedItem();
+		List<List<String>> pools = new ArrayList<>();
+		if (t != Focus.Target.OTHERS)
+		{
+			pools.add(bosses);
+		}
+		if (t != Focus.Target.BOSSES)
+		{
+			pools.add(others);
+		}
+		for (List<String> pool : pools)
+		{
+			for (String n : pool)
 			{
-				skills.add(g);
+				String l = n.toLowerCase(Locale.ROOT);
+				if (l.startsWith(q))
+				{
+					starts.add(n);
+				}
+				else if (l.contains(q))
+				{
+					contains.add(n);
+				}
 			}
 		}
-		layoutFilters(a.focus, skills);
-		if (!a.player.levelsKnown())
+		starts.sort(String.CASE_INSENSITIVE_ORDER);
+		starts.addAll(contains);
+		return starts.size() > MATCHES ? starts.subList(0, MATCHES) : starts;
+	}
+
+	private void showMatches()
+	{
+		if (syncing)
 		{
-			note(upgrades, "Waiting for your levels.");
 			return;
 		}
-		boolean iron = a.player.account.ironman();
-		note(upgrades, "Cash " + gp(a.cash) + " (coins and platinum you hold)" + (limits != null ? " · " + limits
-			+ " (settings)" : ""));
+		matches.removeAll();
+		String typed = search.getText();
+		if (!typed.trim().isEmpty() && !typed.equals(focus.monster))
+		{
+			List<String> found = matching(typed);
+			if (found.isEmpty())
+			{
+				matches.add(Look.hint("No monster by that name."));
+			}
+			for (String n : found)
+			{
+				JPanel row = new JPanel(new BorderLayout(4, 0));
+				row.setBackground(Look.CARD);
+				row.setBorder(BorderFactory.createEmptyBorder(3, 6, 3, 6));
+				row.add(Look.text(Look.escape(n), Look.WIDTH - 60, Color.WHITE, true), BorderLayout.CENTER);
+				if (bossSet.contains(n))
+				{
+					row.add(Look.text("boss", 30, Look.MUTED, true), BorderLayout.EAST);
+				}
+				row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+				onClick(row, () -> pickMonster(n));
+				matches.add(Look.fit(row));
+				matches.add(Look.gap(1));
+			}
+		}
+		refresh(filters);
+	}
+
+	private void pickMonster(String name)
+	{
+		chosen(new Focus(focus.view, focus.target, name, null, null));
+	}
+
+	private static JPanel labelled(String text, JComponent box)
+	{
+		JPanel p = new JPanel(new BorderLayout(6, 0));
+		p.setOpaque(false);
+		JLabel l = new JLabel(text);
+		l.setForeground(Look.MUTED);
+		l.setPreferredSize(new Dimension(56, l.getPreferredSize().height));
+		p.add(l, BorderLayout.WEST);
+		p.add(box, BorderLayout.CENTER);
+		return Look.fit(p);
+	}
+
+	/** Full width at the component's own height. */
+	private static JComponent sized(JComponent c)
+	{
+		int h = Math.max(c.getPreferredSize().height, 26);
+		c.setPreferredSize(new Dimension(Look.WIDTH, h));
+		c.setMaximumSize(new Dimension(Integer.MAX_VALUE, h));
+		c.setAlignmentX(LEFT_ALIGNMENT);
+		return c;
+	}
+
+	private static DocumentListener onType(Runnable r)
+	{
+		return new DocumentListener()
+		{
+			@Override
+			public void insertUpdate(DocumentEvent e)
+			{
+				r.run();
+			}
+
+			@Override
+			public void removeUpdate(DocumentEvent e)
+			{
+				r.run();
+			}
+
+			@Override
+			public void changedUpdate(DocumentEvent e)
+			{
+				r.run();
+			}
+		};
+	}
+
+	// ---- finding in the bank ---------------------------------------------------------------------------------------
+
+	/** Picks these items out in the bank (or stops, when they're the ones already picked or the set is empty). */
+	private void find(Collection<Integer> ids)
+	{
+		Set<Integer> want = new LinkedHashSet<>(ids);
+		want.remove(0);
+		if (want.equals(finding))
+		{
+			want.clear();
+		}
+		finding.clear();
+		finding.addAll(want);
+		int[] out = new int[finding.size()];
+		int i = 0;
+		for (int id : finding)
+		{
+			out[i++] = id;
+		}
+		onFind.accept(out);
+		if (finding.isEmpty())
+		{
+			findBar.setVisible(false);
+		}
+		else
+		{
+			int inBank = 0;
+			for (int id : finding)
+			{
+				inBank += tabs.containsKey(id) ? 1 : 0;
+			}
+			findText.setText("<html><b>Finding " + finding.size() + (finding.size() == 1 ? " item" : " items")
+				+ " in your bank</b><br>" + (inBank == 0 ? "None were in it when you last opened it."
+				: "Open the bank: they're framed yellow, the rest dimmed." + where(finding)) + "</html>");
+			findBar.setVisible(true);
+		}
+		refresh(this);
+		if (last != null)
+		{
+			fillUpgrades();
+			fillSell(last.player.account.ironman());
+			fillGear();
+		}
+	}
+
+	/** " In tabs 2 and 5." for the items found, when known. */
+	private String where(Collection<Integer> ids)
+	{
+		Set<Integer> t = new java.util.TreeSet<>();
+		for (int id : ids)
+		{
+			Integer tab = tabs.get(id);
+			if (tab != null)
+			{
+				t.add(tab);
+			}
+		}
+		if (t.isEmpty())
+		{
+			return "";
+		}
+		List<String> names = new ArrayList<>();
+		for (int tab : t)
+		{
+			names.add(tab == 0 ? "the main tab" : "tab " + tab);
+		}
+		return " In " + String.join(", ", names) + ".";
+	}
+
+	/** "Bank tab 3", "Bank, main tab", or that it wasn't in the bank. */
+	private String location(int id)
+	{
+		Integer t = tabs.get(id);
+		return t == null ? "Not in your bank (worn or carried)" : t == 0 ? "Bank, main tab" : "Bank tab " + t;
+	}
+
+	private JComponent findButton(Collection<Integer> ids, String label)
+	{
+		boolean on = !finding.isEmpty() && finding.equals(new LinkedHashSet<>(ids));
+		return button(on ? "Stop finding" : label, on ? "Show the whole bank again"
+			: "Pick it out in your bank: the rest is dimmed while the bank is open", () -> find(ids));
+	}
+
+	/** Buttons in a row, left-aligned. */
+	private static JComponent buttons(JComponent... bs)
+	{
+		JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+		row.setOpaque(false);
+		for (int i = 0; i < bs.length; i++)
+		{
+			if (i > 0)
+			{
+				row.add(Look.gap(1)).setPreferredSize(new Dimension(4, 1));
+			}
+			row.add(bs[i]);
+		}
+		return Look.fit(row);
+	}
+
+	// ---- upgrades --------------------------------------------------------------------------------------------------
+
+	private void fillUpgrades()
+	{
+		upgrades.removeAll();
+		Analysis a = last;
+		if (a == null)
+		{
+			return;
+		}
+		if (!a.player.levelsKnown())
+		{
+			upgrades.add(Look.hint("Waiting for your levels (log in, or open the skills tab)."));
+			refresh(upgrades);
+			return;
+		}
 		Focus.View v = a.focus.view;
 		if (v == Focus.View.OVERALL)
 		{
-			setups(a, null);
-			header(upgrades, "Next upgrades, in priority order");
-			if (a.overall.isEmpty())
-			{
-				note(upgrades, "Nothing with a known cost fits right now. See Unlocks.");
-			}
-			int n = 1;
-			for (Upgrade u : a.overall)
-			{
-				row(upgrades, n++ + ". " + escape(u.group + " · " + u.slot) + ": " + escape(u.target.name) + " <font color='"
-					+ GAIN + "'>" + escape(u.gainLabel) + "</font>", details(u, true, iron), tooltip(u.target), null, null);
-			}
-			return;
+			overall(a);
 		}
-		if (v.combat())
+		else if (v.style())
 		{
-			setups(a, v.label);
-			tracks(a.tracks.getOrDefault(v.label, Collections.emptyList()), iron, false);
-			return;
+			style(a, v.label);
 		}
-		boolean any = false;
-		for (Map.Entry<String, List<Analysis.Track>> e : a.tracks.entrySet())
+		else
 		{
-			if (combat(e.getKey()) || (a.focus.skill != null && !a.focus.skill.equals(e.getKey()))
-				|| e.getValue().isEmpty())
-			{
-				continue;
-			}
-			any = true;
-			header(upgrades, e.getKey());
-			tracks(e.getValue(), iron, true);
+			skilling(a);
 		}
-		if (!any)
-		{
-			note(upgrades, "No skilling upgrade fits right now.");
-		}
+		refresh(upgrades);
 	}
 
 	private static boolean combat(String group)
@@ -289,107 +665,617 @@ public final class GearPanel extends PluginPanel
 		return group.equals("Melee") || group.equals("Ranged") || group.equals("Magic");
 	}
 
-	/** Your best set for one style (or all three), with its DPS against the monsters your filters pick. */
-	private void setups(Analysis a, String style)
+	private void overall(Analysis a)
 	{
-		if (a.setups.isEmpty())
-		{
-			return;
-		}
-		header(upgrades, style == null ? "Your best setups" : "Your best " + style.toLowerCase() + " setup");
+		Analysis.Setup best = null;
 		for (Analysis.Setup st : a.setups)
 		{
-			if (style != null && !st.style.equals(style))
+			best = best == null || st.dps > best.dps ? st : best;
+		}
+		upgrades.add(Look.heading("Your setups"));
+		upgrades.add(Look.hint("Click one to see it slot by slot."));
+		for (Analysis.Setup st : a.setups)
+		{
+			JPanel row = Look.card(st == best && st.dps > 0 ? Look.ACCENT : null);
+			JPanel head = new JPanel(new BorderLayout());
+			head.setOpaque(false);
+			head.setAlignmentX(LEFT_ALIGNMENT);
+			head.add(Look.bold(st.style + (st == best && st.dps > 0 ? "  ★ best" : ""), Color.WHITE), BorderLayout.WEST);
+			JLabel dps = new JLabel(st.dps > 0 ? String.format("%.2f DPS", st.dps) : "can't hit it");
+			dps.setForeground(st.dps > 0 ? Look.GAIN : Look.NO);
+			head.add(dps, BorderLayout.EAST);
+			JPanel strip = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+			strip.setOpaque(false);
+			for (GearItem g : st.items)
+			{
+				JLabel ic = Look.icon(items, g.id);
+				ic.setToolTipText(g.name);
+				strip.add(ic);
+			}
+			wrapFlow(strip, 5);
+			JPanel body = Look.column(null);
+			body.add(head);
+			body.add(strip);
+			row.add(body, BorderLayout.CENTER);
+			row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			Focus.View v = Focus.View.valueOf(st.style.toUpperCase(Locale.ROOT));
+			onClick(row, () -> chosen(new Focus(v, focus.target, focus.monster, null, null)));
+			upgrades.add(Look.fit(row));
+			upgrades.add(Look.gap(4));
+		}
+		upgrades.add(Look.heading("Best next upgrades"));
+		upgrades.add(Look.hint("One per style. Green: you can afford it now. Amber: once you sell what it replaces."
+			+ " Red: not yet. Click a card for details."));
+		boolean any = false;
+		for (Upgrade u : a.overall)
+		{
+			if (combat(u.group))
+			{
+				upgrades.add(card(u, u.group + " · " + u.slot, false));
+				upgrades.add(Look.gap(4));
+				any = true;
+			}
+		}
+		if (!any)
+		{
+			upgrades.add(Look.hint("Nothing with a known cost fits right now."));
+		}
+	}
+
+	/** A FlowLayout panel sized for rows of the given number of icons, so it wraps inside the sidebar. */
+	private static void wrapFlow(JPanel strip, int perRow)
+	{
+		int rows = (strip.getComponentCount() + perRow - 1) / perRow;
+		Dimension d = new Dimension(perRow * Look.ICON_W, Math.max(1, rows) * Look.ICON_H);
+		strip.setPreferredSize(d);
+		strip.setMaximumSize(d);
+		strip.setAlignmentX(LEFT_ALIGNMENT);
+	}
+
+	/** One combat style: the setup as an equipment grid, the chosen slot's ladder, then every slot best first. */
+	private void style(Analysis a, String style)
+	{
+		Analysis.Setup setup = null;
+		for (Analysis.Setup st : a.setups)
+		{
+			if (st.style.equals(style))
+			{
+				setup = st;
+			}
+		}
+		List<Analysis.Track> tracks = a.tracks.getOrDefault(style, Collections.emptyList());
+		Map<Slot, Analysis.Track> bySlot = new HashMap<>();
+		Set<Slot> marked = EnumSet.noneOf(Slot.class);
+		for (Analysis.Track t : tracks)
+		{
+			Slot s = slotNamed(t.slot);
+			if (s != null)
+			{
+				bySlot.put(s, t);
+				marked.add(s);
+			}
+		}
+		Slot chosen = chosenSlot.get(style);
+		if (chosen == null && !tracks.isEmpty())
+		{
+			chosen = slotNamed(tracks.get(0).slot);   // the slot with the best pick
+		}
+		Slot shown = chosen;
+
+		JPanel head = new JPanel(new BorderLayout());
+		head.setOpaque(false);
+		head.setAlignmentX(LEFT_ALIGNMENT);
+		head.setBorder(BorderFactory.createEmptyBorder(8, 0, 2, 0));
+		head.add(Look.bold("Your " + style.toLowerCase(Locale.ROOT) + " setup", Color.WHITE), BorderLayout.WEST);
+		if (setup != null)
+		{
+			JLabel dps = new JLabel(setup.dps > 0 ? String.format("%.2f DPS", setup.dps) : "can't hit it");
+			dps.setForeground(setup.dps > 0 ? Look.GAIN : Look.NO);
+			dps.setToolTipText("With " + setup.prayer + " and your best potion");
+			head.add(dps, BorderLayout.EAST);
+		}
+		upgrades.add(Look.fit(head));
+		if (setup != null && setup.dps <= 0 && focus.monster != null)
+		{
+			upgrades.add(Look.hint(focus.monster + " can't be hit with " + style.toLowerCase(Locale.ROOT)
+				+ ". Pick another style."));
+			return;
+		}
+		upgrades.add(new EquipmentGrid(items, EquipmentGrid.worn(setup == null ? Collections.emptyList()
+			: setup.items), marked, shown, s ->
+		{
+			chosenSlot.put(style, s);
+			fillUpgrades();
+		}));
+		upgrades.add(Look.hint(tracks.isEmpty() ? "No upgrade with a known cost fits your filters."
+			: "Green arrow: that slot has an upgrade. Click a slot to see its steps."));
+
+		if (shown != null)
+		{
+			upgrades.add(Look.heading(shown.label() + " upgrades"));
+			Analysis.Track t = bySlot.get(shown);
+			if (t == null)
+			{
+				upgrades.add(Look.hint("Nothing better for this slot within your filters."));
+			}
+			else
+			{
+				ladder(t);
+			}
+		}
+		if (tracks.size() > 1)
+		{
+			upgrades.add(Look.heading("Every slot, best first"));
+			for (Analysis.Track other : tracks)
+			{
+				upgrades.add(slotRow(style, other));
+				upgrades.add(Look.gap(3));
+			}
+		}
+		unlocks(a.upgrades.getOrDefault(style, Collections.emptyList()));
+	}
+
+	/** "Weapon" → WEAPON; tracks are named by slot label. */
+	private static Slot slotNamed(String label)
+	{
+		for (Slot s : Slot.values())
+		{
+			if (s.label().equals(label))
+			{
+				return s;
+			}
+		}
+		return null;
+	}
+
+	/** What you use now, every step above it, and what you can sell from the slot. */
+	private void ladder(Analysis.Track t)
+	{
+		JPanel now = new JPanel(new BorderLayout(6, 0));
+		now.setOpaque(false);
+		now.setAlignmentX(LEFT_ALIGNMENT);
+		if (t.from.isEmpty())
+		{
+			now.add(Look.text("Now: nothing in this slot", Look.WIDTH - 20, Look.MUTED, true), BorderLayout.CENTER);
+		}
+		else
+		{
+			JPanel icons = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+			icons.setOpaque(false);
+			for (GearItem g : t.from)
+			{
+				icons.add(Look.icon(items, g.id));
+			}
+			now.add(icons, BorderLayout.WEST);
+			now.add(Look.text("Now: " + Look.escape(names(t.from)), Math.max(60, Look.WIDTH - 60 - 36 * t.from.size()),
+				Look.MUTED, true), BorderLayout.CENTER);
+		}
+		upgrades.add(Look.fit(now));
+		upgrades.add(Look.gap(4));
+		for (Upgrade u : t.rungs)
+		{
+			upgrades.add(card(u, null, u == t.pick && t.rungs.size() > 1));
+			upgrades.add(Look.gap(4));
+		}
+		if (!t.pick.sales.isEmpty())
+		{
+			List<Integer> ids = new ArrayList<>();
+			for (Upgrade.Step s : t.pick.sales)
+			{
+				ids.add(s.itemId);
+			}
+			upgrades.add(Look.heading("You can sell for this slot"));
+			for (Upgrade.Step s : t.pick.sales)
+			{
+				upgrades.add(stepRow(s));
+			}
+			upgrades.add(Look.gap(3));
+			upgrades.add(buttons(findButton(ids, "Find these in your bank")));
+		}
+	}
+
+	/** A compact row for a slot's pick; clicking opens that slot. */
+	private JComponent slotRow(String style, Analysis.Track t)
+	{
+		Upgrade u = t.pick;
+		JPanel row = Look.card(affordColor(u));
+		row.add(Look.icon(items, u.target.id), BorderLayout.WEST);
+		row.add(Look.text("<b>" + Look.escape(t.slot) + "</b>: " + Look.escape(u.target.name) + "<br><font color='"
+			+ Look.hex(Look.GAIN) + "'>" + Look.escape(u.gainLabel) + "</font> · " + Look.escape(shortCost(u)),
+			Look.WIDTH - 72, Look.TEXT, true), BorderLayout.CENTER);
+		row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		onClick(row, () ->
+		{
+			chosenSlot.put(style, slotNamed(t.slot));
+			fillUpgrades();
+		});
+		return Look.fit(row);
+	}
+
+	private void skilling(Analysis a)
+	{
+		boolean any = false;
+		for (Map.Entry<String, List<Analysis.Track>> e : a.tracks.entrySet())
+		{
+			List<Upgrade> earned = a.upgrades.getOrDefault(e.getKey(), Collections.emptyList());
+			boolean hasEarned = earned.stream().anyMatch(u -> u.score < 0);
+			if (combat(e.getKey()) || (a.focus.skill != null && !a.focus.skill.equals(e.getKey()))
+				|| (e.getValue().isEmpty() && !hasEarned))
 			{
 				continue;
 			}
-			StringBuilder items = new StringBuilder();
-			for (GearItem g : st.items)
+			any = true;
+			upgrades.add(Look.heading(e.getKey() + (a.focus.activity != null ? " · " + a.focus.activity : "")));
+			for (Analysis.Track t : e.getValue())
 			{
-				items.append(items.length() == 0 ? "" : ", ").append(escape(g.name));
+				JPanel sub = new JPanel(new BorderLayout(6, 0));
+				sub.setOpaque(false);
+				if (!t.from.isEmpty())
+				{
+					sub.add(Look.icon(items, t.from.get(0).id), BorderLayout.WEST);
+				}
+				sub.add(Look.text("<b>" + Look.escape(t.slot) + "</b><br>now " + Look.escape(t.from.isEmpty()
+					? "none" : names(t.from)), Look.WIDTH - 60, Look.MUTED, true), BorderLayout.CENTER);
+				upgrades.add(Look.fit(sub));
+				upgrades.add(Look.gap(3));
+				for (Upgrade u : t.rungs)
+				{
+					upgrades.add(card(u, null, u == t.pick && t.rungs.size() > 1));
+					upgrades.add(Look.gap(4));
+				}
 			}
-			row(upgrades, String.format("%s · %.2f DPS", st.style, st.dps), escape(st.prayer)
-					+ (items.length() == 0 ? "" : "<br>" + items),
-				"Average DPS against the monsters your filters pick, with your best potion and prayer", null, null);
+			if (a.focus.skill != null)
+			{
+				unlocks(earned);
+			}
+		}
+		if (!any)
+		{
+			upgrades.add(Look.hint(a.focus.skill == null ? "No skilling upgrade fits right now."
+				: "Nothing above what you have for " + a.focus.skill + (a.focus.activity != null ? " at "
+				+ a.focus.activity : "") + "."));
+		}
+	}
+
+	/** Items with no coin or time cost to rank (point shops, minigames, untradeable recipes), with what they need. */
+	private void unlocks(List<Upgrade> group)
+	{
+		List<Upgrade> earned = new ArrayList<>();
+		for (Upgrade u : group)
+		{
+			if (u.score < 0)
+			{
+				earned.add(u);
+			}
+		}
+		if (earned.isEmpty())
+		{
+			return;
+		}
+		upgrades.add(Look.heading("Earned in game"));
+		upgrades.add(Look.hint("No GE price or known effort: point shops, minigames, untradeable rewards."));
+		for (Upgrade u : earned)
+		{
+			upgrades.add(card(u, u.slot, false));
+			upgrades.add(Look.gap(4));
 		}
 	}
 
 	/**
-	 * Slot by slot: what you use now, then every step above it (cheapest first; each does more than the last). The
-	 * best value you can afford is starred. What you can sell from the slot is listed once, under the steps.
+	 * One upgrade as a card: icon, name, gain, cost coloured by whether you can afford it. Click for the details: what
+	 * it replaces, how to get it, what you can sell.
 	 */
-	private void tracks(List<Analysis.Track> tracks, boolean iron, boolean small)
+	private JComponent card(Upgrade u, String label, boolean best)
 	{
-		if (tracks.isEmpty())
+		String key = u.group + "|" + u.slot + "|" + u.target.id;
+		boolean expanded = open.contains(key);
+		Color ac = affordColor(u);
+		JPanel c = Look.card(ac);
+		c.add(Look.icon(items, u.target.id), BorderLayout.WEST);
+		JPanel body = Look.column(null);
+		int w = Look.WIDTH - 76;
+		StringBuilder top = new StringBuilder();
+		if (label != null)
 		{
-			note(upgrades, "No upgrade with a known cost fits right now. See Unlocks for the rest.");
+			top.append("<font color='").append(Look.hex(Look.MUTED)).append("'>").append(Look.escape(label))
+				.append("</font><br>");
+		}
+		top.append("<b>").append(Look.escape(u.target.name)).append("</b>");
+		if (best)
+		{
+			top.append(" <font color='").append(Look.hex(Look.MAYBE)).append("'>★ best value</font>");
+		}
+		top.append("<br><font color='").append(Look.hex(Look.GAIN)).append("'>").append(Look.escape(u.gainLabel))
+			.append("</font>");
+		body.add(Look.text(top.toString(), w, Color.WHITE, false));
+		String cost = Look.escape(u.costLabel()) + (u.price != Long.MIN_VALUE && u.price > 0
+			? "<br><font color='" + Look.hex(ac == null ? Look.MUTED : ac) + "'>" + Look.escape(u.affordLabel())
+			+ "</font>" : "");
+		body.add(Look.text(cost, w, Look.TEXT, true));
+		boolean plainBuy = u.steps.size() == 1 && u.steps.get(0).kind == Upgrade.Kind.BUY;
+		boolean hasMore = !u.sales.isEmpty() || !u.from.isEmpty() || !plainBuy;
+		if (expanded)
+		{
+			body.add(Look.gap(4));
+			if (!u.from.isEmpty())
+			{
+				body.add(Look.text("Replaces " + Look.escape(names(u.from)), w, Look.MUTED, true));
+			}
+			if (!plainBuy)
+			{
+				body.add(Look.text("<b>How to get it</b>", w, Look.TEXT, true));
+				for (Upgrade.Step s : u.steps)
+				{
+					body.add(Look.text("· " + Look.escape(s.toString()), w, Look.MUTED, true));
+				}
+			}
+			if (!u.sales.isEmpty())
+			{
+				body.add(Look.text("<b>You can sell</b> (about " + gp(u.salesGp()) + ")", w, Look.TEXT, true));
+				for (Upgrade.Step s : u.sales)
+				{
+					body.add(Look.text("· " + Look.escape(s.toString()) + " · " + Look.escape(location(s.itemId)), w,
+						Look.MUTED, true));
+				}
+			}
+			body.add(Look.text("▾ less", w, Look.MUTED, true));
+		}
+		else if (hasMore)
+		{
+			body.add(Look.text("▸ details", w, Look.MUTED, true));
+		}
+		c.add(body, BorderLayout.CENTER);
+		c.setToolTipText(tooltip(u.target));
+		if (hasMore)
+		{
+			c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			onClick(c, () ->
+			{
+				if (!open.remove(key))
+				{
+					open.add(key);
+				}
+				fillUpgrades();
+			});
+		}
+		return Look.fit(c);
+	}
+
+	/** A sale with its item's icon and where it is: "Sell Rune full helm (GE, after tax) +41.4k · Bank tab 2". */
+	private JComponent stepRow(Upgrade.Step s)
+	{
+		JPanel row = new JPanel(new BorderLayout(6, 0));
+		row.setOpaque(false);
+		row.setAlignmentX(LEFT_ALIGNMENT);
+		JLabel ic = Look.icon(items, s.itemId);
+		if (finding.contains(s.itemId))
+		{
+			ic.setBorder(BorderFactory.createLineBorder(new Color(255, 215, 60), 1));
+		}
+		row.add(ic, BorderLayout.WEST);
+		String gpText = s.gp > 0 ? " <font color='" + Look.hex(Look.GAIN) + "'>+" + gp(s.gp) + "</font>" : "";
+		row.add(Look.text(Look.escape(s.kind.label + " " + s.what) + gpText + "<br><font color='" + Look.hex(Look.MUTED)
+			+ "'>" + Look.escape(location(s.itemId)) + "</font>", Look.WIDTH - 60, Look.TEXT, true), BorderLayout.CENTER);
+		row.setBorder(BorderFactory.createEmptyBorder(1, 0, 1, 0));
+		return Look.fit(row);
+	}
+
+	private static Color affordColor(Upgrade u)
+	{
+		if (u.price == Long.MIN_VALUE)
+		{
+			return Double.isNaN(u.hours) ? null : Look.OK;
+		}
+		switch (u.afford)
+		{
+			case NOW:
+				return Look.OK;
+			case WITH_SALES:
+				return Look.MAYBE;
+			default:
+				return Look.NO;
+		}
+	}
+
+	/** "1.43m · can afford", "74.0m · sell first", "≈ 6.8 h". */
+	private static String shortCost(Upgrade u)
+	{
+		if (u.price == Long.MIN_VALUE || u.price <= 0)
+		{
+			return u.costLabel();
+		}
+		String a = u.afford == Upgrade.Afford.NOW ? "can afford" : u.afford == Upgrade.Afford.WITH_SALES
+			? "sell first" : "short " + gp(u.shortfall);
+		return gp(u.price) + " · " + a;
+	}
+
+	// ---- sell ------------------------------------------------------------------------------------------------------
+
+	private void fillSell(boolean iron)
+	{
+		sell.removeAll();
+		Analysis a = last;
+		if (a.redundant.isEmpty())
+		{
+			sell.add(Look.heading(iron ? "Nothing to clear out" : "Nothing to sell"));
+			sell.add(Look.hint(a.player.levelsKnown() ? "Every item you own has a job no other item you own does better."
+				: "Waiting for your levels."));
+		}
+		else
+		{
+			long total = 0;
+			List<Integer> ids = new ArrayList<>();
+			for (Analysis.Suggestion s : a.redundant)
+			{
+				total += s.worth == null ? 0 : Math.max(0, s.worth.gp);
+				ids.add(s.item.id);
+			}
+			sell.add(Look.heading((iron ? "Could clear out: " : "Could sell: ") + a.redundant.size() + " items"
+				+ (total > 0 ? " · " + gp(total) : "")));
+			sell.add(Look.hint("Gear that better gear you own already outdoes, most valuable first. Find picks it out"
+				+ " in your bank; Keep stops suggesting it."));
+			sell.add(buttons(findButton(ids, "Find them all in your bank")));
+			sell.add(Look.gap(6));
+			for (Analysis.Suggestion s : a.redundant)
+			{
+				sell.add(sellCard(s));
+				sell.add(Look.gap(4));
+			}
+		}
+		if (!a.kept.isEmpty())
+		{
+			sell.add(Look.heading("Kept for a reason"));
+			for (Analysis.Suggestion s : a.kept)
+			{
+				JPanel c = Look.card(null);
+				c.add(Look.icon(items, s.item.id), BorderLayout.WEST);
+				c.add(Look.text("<b>" + Look.escape(s.item.name) + "</b><br>" + Look.escape(s.keptBecause),
+					Look.WIDTH - 76, Look.TEXT, true), BorderLayout.CENTER);
+				sell.add(Look.fit(c));
+				sell.add(Look.gap(4));
+			}
+		}
+		if (!lastKeep.isEmpty())
+		{
+			sell.add(Look.heading("Your keep-list"));
+			for (String name : lastKeep)
+			{
+				JPanel c = Look.card(null);
+				c.add(Look.text(Look.escape(name), Look.WIDTH - 100, Look.TEXT, true), BorderLayout.CENTER);
+				c.add(button("Remove", "Take it off your keep-list", () -> onUnkeep.accept(name)), BorderLayout.EAST);
+				sell.add(Look.fit(c));
+				sell.add(Look.gap(4));
+			}
+		}
+		refresh(sell);
+	}
+
+	private JComponent sellCard(Analysis.Suggestion s)
+	{
+		JPanel c = Look.card(finding.contains(s.item.id) ? new Color(255, 215, 60) : Look.NO);
+		c.add(Look.icon(items, s.item.id), BorderLayout.WEST);
+		String worth = s.worth != null && s.worth.gp > 0 ? "<font color='" + Look.hex(Look.GAIN) + "'>+" + gp(s.worth.gp)
+			+ "</font> · " + Look.escape(s.worth.kind.label.toLowerCase(Locale.ROOT)) : Look.escape(s.disposal.label);
+		String by = s.beatenBy.isEmpty() ? "" : "Outdone by " + Look.escape(names(s.beatenBy)) + "<br>";
+		JPanel body = Look.column(null);
+		body.add(Look.text("<b>" + Look.escape(s.item.name) + "</b>" + (s.quantity > 1 ? " ×" + s.quantity : "") + "<br>"
+			+ worth + "<br><font color='" + Look.hex(Look.MUTED) + "'>" + by + Look.escape(location(s.item.id))
+			+ "</font>", Look.WIDTH - 76, Look.TEXT, true));
+		body.add(Look.gap(4));
+		String name = s.item.name;
+		body.add(buttons(findButton(Collections.singletonList(s.item.id), "Find"),
+			button("Keep", "Never suggest getting rid of this", () -> onKeep.accept(name))));
+		c.add(body, BorderLayout.CENTER);
+		c.setToolTipText("<html>" + Look.escape(s.reason()) + "<br>" + Look.escape(s.worth != null ? s.worth.toString()
+			: s.disposal.label) + "</html>");
+		return Look.fit(c);
+	}
+
+	private static JComponent button(String text, String tip, Runnable action)
+	{
+		JButton b = new JButton(text);
+		b.setFocusable(false);
+		b.setFont(Look.small());
+		b.setMargin(new Insets(1, 4, 1, 4));
+		b.setToolTipText(tip);
+		b.addActionListener(e -> action.run());
+		JPanel east = new JPanel(new BorderLayout());
+		east.setOpaque(false);
+		east.add(b, BorderLayout.NORTH);
+		return east;
+	}
+
+	// ---- gear ------------------------------------------------------------------------------------------------------
+
+	private void fillGear()
+	{
+		gear.removeAll();
+		Analysis a = last;
+		if (a == null)
+		{
 			return;
 		}
-		for (Analysis.Track t : tracks)
+		String q = gearFilter.getText().trim().toLowerCase(Locale.ROOT);
+		gear.add(Look.hint("Everything you own, by slot. Click an item to find it in your bank; hover for where it"
+			+ " sits on its progression."));
+		boolean any = false;
+		for (Map.Entry<Slot, List<Analysis.Owned>> e : a.gear.entrySet())
 		{
-			String now = t.from.isEmpty() ? "nothing yet" : names(t.from);
-			JLabel h = new JLabel("<html><b>" + escape(t.slot) + "</b> <font color='" + GREY + "'>· now " + escape(now)
-				+ "</font></html>");
-			h.setBorder(BorderFactory.createEmptyBorder(small ? 4 : 8, 0, 1, 0));
-			h.setAlignmentX(LEFT_ALIGNMENT);
-			upgrades.add(h);
-			for (Upgrade u : t.rungs)
+			List<Analysis.Owned> shown = new ArrayList<>();
+			for (Analysis.Owned o : e.getValue())
 			{
-				boolean pick = u == t.pick;
-				row(upgrades, "&nbsp;→ " + escape(u.target.name) + " <font color='" + GAIN + "'>" + escape(u.gainLabel)
-						+ "</font>" + (pick ? " <font color='" + MAYBE + "'>★ best value</font>" : ""),
-					"&nbsp;&nbsp;&nbsp;" + details(u, false, iron), tooltip(u.target), null, null);
+				if (q.isEmpty() || o.item.name.toLowerCase(Locale.ROOT).contains(q))
+				{
+					shown.add(o);
+				}
 			}
-			String sales = sales(t.pick);
-			if (!sales.isEmpty())
+			if (shown.isEmpty())
 			{
-				row(upgrades, "&nbsp;<font color='" + GREY + "'>You can sell for this slot:</font>", sales, null, null,
-					null);
+				continue;
 			}
+			any = true;
+			gear.add(Look.heading(e.getKey().label() + " (" + shown.size() + ")"));
+			JPanel grid = new JPanel(new GridLayout(0, 5, 2, 2));
+			grid.setOpaque(false);
+			grid.setAlignmentX(LEFT_ALIGNMENT);
+			for (Analysis.Owned o : shown)
+			{
+				JLabel ic = Look.icon(items, o.item.id);
+				ic.setOpaque(true);
+				ic.setBackground(Look.CARD);
+				boolean found = finding.contains(o.item.id);
+				ic.setBorder(BorderFactory.createLineBorder(found ? new Color(255, 215, 60)
+					: ColorScheme.MEDIUM_GRAY_COLOR, found ? 2 : 1));
+				ic.setToolTipText("<html><b>" + Look.escape(o.item.name) + "</b>" + (o.quantity > 1 ? " ×" + o.quantity
+					: "") + (o.tier == null ? "" : "<br>" + Look.escape(o.tier.toString())) + "<br>"
+					+ Look.escape(location(o.item.id)) + "</html>");
+				ic.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+				int id = o.item.id;
+				ic.addMouseListener(new MouseAdapter()
+				{
+					@Override
+					public void mouseClicked(MouseEvent ev)
+					{
+						find(Collections.singletonList(id));
+					}
+				});
+				grid.add(ic);
+			}
+			int rows = (shown.size() + 4) / 5;
+			grid.setMaximumSize(new Dimension(5 * (Look.ICON_W + 4), rows * (Look.ICON_H + 4)));
+			gear.add(grid);
 		}
+		if (!any)
+		{
+			gear.add(Look.hint(q.isEmpty() ? "No gear seen yet: open your bank." : "Nothing you own matches that."));
+		}
+		refresh(gear);
 	}
 
-	/** Cost and whether you can afford it; how to get it when it's more than a purchase; with sales, what to sell. */
-	private String details(Upgrade u, boolean withSales, boolean iron)
-	{
-		StringBuilder d = new StringBuilder();
-		if (!u.from.isEmpty() && withSales)
-		{
-			d.append("Replaces ").append(escape(names(u.from))).append("<br>");
-		}
-		d.append(escape(u.costLabel()));
-		if (u.price != Long.MIN_VALUE && u.price > 0)
-		{
-			String color = u.afford == Upgrade.Afford.NOW ? OK : u.afford == Upgrade.Afford.WITH_SALES ? MAYBE : NO;
-			d.append(" · <font color='").append(color).append("'>").append(escape(u.affordLabel())).append("</font>");
-		}
-		boolean plainBuy = u.steps.size() == 1 && u.steps.get(0).kind == Upgrade.Kind.BUY;
-		if (!plainBuy)
-		{
-			for (Upgrade.Step step : u.steps)
-			{
-				d.append("<br>· ").append(escape(step.toString()));
-			}
-		}
-		if (withSales)
-		{
-			String s = sales(u);
-			if (!s.isEmpty())
-			{
-				d.append("<br>You can sell: ").append(s);
-			}
-		}
-		return d.toString();
-	}
+	// ---- helpers ---------------------------------------------------------------------------------------------------
 
-	private static String sales(Upgrade u)
+	private static void onClick(JComponent c, Runnable action)
 	{
-		StringBuilder s = new StringBuilder();
-		for (Upgrade.Step step : u.sales)
+		c.addMouseListener(new MouseAdapter()
 		{
-			s.append(s.length() == 0 ? "" : "<br>").append("· ").append(escape(step.toString()));
-		}
-		return s.toString();
+			@Override
+			public void mouseClicked(MouseEvent e)
+			{
+				action.run();
+			}
+
+			@Override
+			public void mouseEntered(MouseEvent e)
+			{
+				c.setBackground(Look.CARD_HOVER);
+			}
+
+			@Override
+			public void mouseExited(MouseEvent e)
+			{
+				c.setBackground(Look.CARD);
+			}
+		});
 	}
 
 	private static String names(List<GearItem> items)
@@ -408,170 +1294,15 @@ public final class GearPanel extends PluginPanel
 		return Upgrade.gp(v).substring(1);
 	}
 
-	private void fillSell(Analysis a, Set<String> keepList, boolean iron)
-	{
-		sell.removeAll();
-		if (a.redundant.isEmpty())
-		{
-			note(sell, a.player.levelsKnown() ? "Nothing to get rid of: every item has a job no other item you own does"
-				+ " better." : "Waiting for your levels.");
-		}
-		else
-		{
-			long total = 0;
-			for (Analysis.Suggestion s : a.redundant)
-			{
-				total += s.worth == null ? 0 : Math.max(0, s.worth.gp);
-			}
-			header(sell, (iron ? "Could clear out (" : "Could sell (") + a.redundant.size() + ")"
-				+ (total > 0 ? " · about " + gp(total) : ""));
-			note(sell, "Gear you own that better gear you own already outdoes, most valuable first.");
-			for (Analysis.Suggestion s : a.redundant)
-			{
-				String name = s.item.name;
-				String how = s.worth != null && s.worth.gp > 0 ? escape(s.worth.toString()) : escape(s.disposal.label);
-				row(sell, escape(name) + (s.quantity > 1 ? "  ×" + s.quantity : ""), escape(s.reason()) + ".<br>" + how,
-					tooltip(s.item), "Keep", () -> onKeep.accept(name));
-			}
-		}
-		if (!a.kept.isEmpty())
-		{
-			header(sell, "Kept for a reason (" + a.kept.size() + ")");
-			for (Analysis.Suggestion s : a.kept)
-			{
-				row(sell, escape(s.item.name), escape(s.keptBecause), tooltip(s.item), null, null);
-			}
-		}
-		if (!keepList.isEmpty())
-		{
-			header(sell, "Your keep-list (" + keepList.size() + ")");
-			for (String name : keepList)
-			{
-				row(sell, escape(name), "Never suggested", null, "Remove", () -> onUnkeep.accept(name));
-			}
-		}
-	}
-
-	private void fillUnlocks(Analysis a)
-	{
-		unlocks.removeAll();
-		boolean any = false;
-		for (Map.Entry<String, List<Upgrade>> e : a.upgrades.entrySet())
-		{
-			boolean headed = false;
-			for (Upgrade u : e.getValue())
-			{
-				if (u.score >= 0)
-				{
-					continue;
-				}
-				if (!headed)
-				{
-					header(unlocks, e.getKey());
-					headed = true;
-				}
-				any = true;
-				upgradeRow(unlocks, u);
-			}
-		}
-		if (!any)
-		{
-			note(unlocks, a.player.levelsKnown() ? "No untradeable unlocks to show." : "Waiting for your levels.");
-		}
-	}
-
-	private void fillGear(Analysis a)
-	{
-		gear.removeAll();
-		a.gear.forEach((slot, entries) ->
-		{
-			header(gear, slot.label() + " (" + entries.size() + ")");
-			for (Analysis.Owned o : entries)
-			{
-				String name = escape(o.item.name) + (o.quantity > 1 ? "  ×" + o.quantity : "");
-				row(gear, name, o.tier == null ? null : escape(o.tier.toString()), tooltip(o.item), null, null);
-			}
-		});
-	}
-
-	private void upgradeRow(JPanel to, Upgrade u)
-	{
-		StringBuilder path = new StringBuilder(escape(u.costLabel()));
-		for (Upgrade.Step step : u.steps)
-		{
-			path.append("<br>· ").append(escape(step.toString()));
-		}
-		row(to, escape(u.target.name) + " <font color='" + GAIN + "'>" + escape(u.gainLabel) + "</font>",
-			path.toString(), tooltip(u.target), null, null);
-	}
-
-	// ---- building blocks -------------------------------------------------------------------------------------------
-
-	private static JPanel column()
-	{
-		JPanel p = new JPanel();
-		p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-		p.setBackground(ColorScheme.DARK_GRAY_COLOR);
-		return p;
-	}
-
-	private static void header(JPanel to, String text)
-	{
-		JLabel h = new JLabel(text);
-		h.setFont(h.getFont().deriveFont(Font.BOLD));
-		h.setBorder(BorderFactory.createEmptyBorder(8, 0, 2, 0));
-		h.setAlignmentX(LEFT_ALIGNMENT);
-		to.add(h);
-	}
-
-	private static void note(JPanel to, String text)
-	{
-		JLabel n = new JLabel("<html><font color='" + GREY + "'>" + escape(text) + "</font></html>");
-		n.setBorder(BorderFactory.createEmptyBorder(6, 0, 2, 0));
-		n.setAlignmentX(LEFT_ALIGNMENT);
-		to.add(n);
-	}
-
-	private static void row(JPanel to, String title, String detail, String tooltip, String button, Runnable action)
-	{
-		JLabel r = new JLabel("<html>" + title + (detail == null ? "" : "<br><font color='" + GREY + "'>" + detail
-			+ "</font>") + "</html>");
-		r.setToolTipText(tooltip);
-		JComponent line = r;
-		if (button != null)
-		{
-			JPanel p = new JPanel(new BorderLayout(4, 0));
-			p.setOpaque(false);
-			p.add(r, BorderLayout.CENTER);
-			JButton b = new JButton(button);
-			b.setFocusable(false);
-			b.setToolTipText(button.equals("Keep") ? "Never suggest getting rid of this" : "Take it off your keep-list");
-			b.addActionListener(e -> action.run());
-			JPanel east = new JPanel(new BorderLayout());
-			east.setOpaque(false);
-			east.add(b, BorderLayout.NORTH);
-			p.add(east, BorderLayout.EAST);
-			line = p;
-		}
-		line.setBorder(BorderFactory.createEmptyBorder(1, 0, 3, 0));
-		line.setAlignmentX(LEFT_ALIGNMENT);
-		to.add(line);
-	}
-
 	private static String tooltip(GearItem i)
 	{
-		return "<html>Attack " + join(i.atk) + "<br>Defence " + join(i.def) + "<br>Str " + i.str + " · Ranged str "
-			+ i.rstr + " · Magic dmg " + i.mdmg + "% · Prayer " + i.prayer
+		return "<html><b>" + Look.escape(i.name) + "</b><br>Attack " + join(i.atk) + "<br>Defence " + join(i.def)
+			+ "<br>Str " + i.str + " · Ranged str " + i.rstr + " · Magic dmg " + i.mdmg + "% · Prayer " + i.prayer
 			+ (i.tradeable ? "<br>Tradeable" : "<br>Untradeable") + "</html>";
 	}
 
 	private static String join(short[] v)
 	{
 		return v[0] + " / " + v[1] + " / " + v[2] + " / " + v[3] + " / " + v[4];
-	}
-
-	private static String escape(String s)
-	{
-		return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
 	}
 }
