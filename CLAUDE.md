@@ -56,7 +56,9 @@ Inspiration: `../OSRS Market Helper` (Titan); this project shares no code with i
 | DPS hand-worked cases; the Wiki calculator's own cases; upgrade paths with made-up prices | `DpsTest.java`, `CalculatorCasesTest.java`, `UpgradesTest.java` |
 | Side panel (tabs: Upgrades, Sell, Unlocks, Gear) | `ui/GearPanel.java` |
 | The bundled dataset | `src/main/resources/com/gearadvisor/dataset.json` (written by the pipeline; never edit by hand) |
-| Hub manifest | `runelite-plugin.properties` |
+| Hub manifest; Hub icon | `runelite-plugin.properties`; `icon.png` (48×72, drawn in code, no game art) |
+| Release steps, in-client checklist, Hub rules self-review, data refresh routine | `docs/RELEASE.md` |
+| Refresh diff (what changed) | `pipeline/.../Diff.kt` |
 
 ## Tests
 

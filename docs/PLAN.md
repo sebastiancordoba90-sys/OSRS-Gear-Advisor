@@ -343,10 +343,10 @@ prices are laid over RuneLite's, so an item the feed doesn't price keeps RuneLit
 
 | Budget | Target | Today |
 |---|---|---|
-| Plugin jar | < 1 MB | 220 KB |
+| Plugin jar | < 1 MB | 300 KB |
 | Dataset and engine heap once loaded | < 8 MB (test fails above it) | ~2.6 MB |
-| Dataset load | < 1 s (test fails above it) | 63 ms, plus 9 ms to build the engine indexes |
-| Analysis of a full bank (~1,000 items) | < 50 ms, off the client thread (test fails above it) | ~22 ms main, ~15 ms ironman, with upgrades (median of 9 warm runs) |
+| Dataset load | < 1 s (test fails above it) | ~60 ms, plus ~5 ms to build the engine indexes |
+| Analysis of a full bank (~1,000 items) | < 50 ms, off the client thread (test fails above it) | 20–30 ms main, 15–25 ms ironman, with upgrades (median of 9 warm runs; varies with machine load) |
 | Work when nothing changes | **none**: no polling, no timers | ✅ |
 | Network by default | none: prices are RuneLite's own, read on the client thread at most every 15 min. The optional live mode: 2 requests at most every 5 min, only while the panel is open | ✅ |
 | Disk writes | RuneLite config only (keep-list, settings) | ✅ |
@@ -397,8 +397,8 @@ OSRS Gear Advisor/                 (repo root = the plugin, as the Plugin Hub ex
 | **2** ✅ | Engine: account type, player state, purpose groups, ladders, tier tags, redundancy rules | Fixture banks (early, mid, late, skiller; main and each ironman mode) give the expected tags and suggestions |
 | **3** ✅ | Prices, upgrade paths with cost (gp and effort), DPS model, skilling gains, bang-for-buck ranking | DPS matches the Wiki DPS calculator within 1% on 20 reference setups. **Partly met:** formulas ported from the calculator's source and checked on hand-worked cases; the 20-setup side-by-side moves to Phase 4 (section 4.6) |
 | **4** ✅ | UI: four tabs, bank overlay, keep-list, config with the network warning; quest-aware paths; the 20-setup DPS check | Usable end to end in the dev client, on a main and an ironman. **Built and unit-tested; the in-client check needs a logged-in account, so it is the first item of Phase 5** |
-| **5** | Release: in-client check on a main and an ironman, icon, README screenshots, Hub rules self-review, repo made public, PR to runelite/plugin-hub | The PR is merged |
-| **6** | After release: data refresh routine (pipeline run, diff summary, Hub update PR), performance pass against section 7 | Budgets green; a refresh is one command and one PR |
+| **5** | Release: in-client check on a main and an ironman, icon, README screenshots, Hub rules self-review, repo made public, PR to runelite/plugin-hub | The PR is merged. **Done:** icon, Hub-facing README, Hub rules self-review, release guide ([RELEASE.md](RELEASE.md)). **Waiting on the owner:** the in-client check (needs a logged-in account), screenshots, making the repo public, the PR |
+| **6** ✅ | After release: data refresh routine (pipeline run, diff summary, Hub update PR), performance pass against section 7 | Budgets green; a refresh is one command and one PR. `--summary` writes the PR text; steps in [RELEASE.md](RELEASE.md) section 3 |
 
 ---
 

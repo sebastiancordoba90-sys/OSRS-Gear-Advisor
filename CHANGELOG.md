@@ -60,3 +60,7 @@
   - DPS checked against 22 cases from the Wiki DPS calculator's own test suite, all exact. Added Osmumten's fang
     (hits 15–85% of the max, accuracy rolled twice) and elite void's +5% magic damage.
   - Piety detection confirmed against the game's own client script.
+- Release preparation: Plugin Hub icon, a README for the Hub listing, a Hub rules self-review and a release guide
+  (docs/RELEASE.md).
+- Data refresh: the pipeline now prints what a refresh changed (items added, removed and changed; ladders, monsters),
+  and `--summary <file>` writes it as the text of the Plugin Hub update PR.

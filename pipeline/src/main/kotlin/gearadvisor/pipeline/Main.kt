@@ -7,9 +7,10 @@ import java.nio.file.Path
 import java.time.LocalDate
 import kotlin.system.exitProcess
 
-private const val USAGE = """Usage: gradlew -p pipeline run --args="build [--refresh] [--out <path>]"
+private const val USAGE = """Usage: gradlew -p pipeline run --args="build [--refresh] [--out <path>] [--summary <path>]"
   build      read the Wiki (through the 7-day cache) and write the dataset the plugin bundles
-  --refresh  ignore cached Wiki responses"""
+  --refresh  ignore cached Wiki responses
+  --summary  also write what changed (Markdown) to this file, for the Plugin Hub update PR"""
 
 private val GUIDES = mapOf(
     "melee" to "Guide:Melee Gear Progression",
@@ -99,8 +100,16 @@ fun main(args: Array<String>) {
         System.err.println("\nNot written: ${problems.size} problem(s)\n  " + problems.joinToString("\n  "))
         exitProcess(1)
     }
+    val before = if (Files.exists(out)) Files.readAllLines(out) else emptyList()
     writeDataset(out, items, allLadders, monsters)
     step(t0, wiki, "written", "$out (${Files.size(out) / 1024} KiB)")
+    val diff = datasetDiff(before, Files.readAllLines(out)).summary()
+    println("\nWhat changed:\n$diff")
+    args.getOrNull(args.indexOf("--summary") + 1)?.takeIf { "--summary" in args }?.let {
+        val file = Path.of(it)
+        file.toAbsolutePath().parent?.let { dir -> Files.createDirectories(dir) }
+        Files.writeString(file, "Dataset refresh (${items.size} items)\n\n$diff")
+    }
 }
 
 private fun step(t0: Long, wiki: WikiClient, name: String, what: String) =
