@@ -2,6 +2,7 @@ package com.gearadvisor.data;
 
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
+import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -10,17 +11,16 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import java.util.zip.GZIPInputStream;
 
 /**
- * The equipment dataset the pipeline writes (data/dataset.json, bundled gzipped). Items sit in an array sorted by id and
+ * The equipment dataset the pipeline writes (bundled as a resource). Items sit in an array sorted by id and
  * are found by binary search: no boxed map, no per-lookup garbage. Reading streams the JSON, so there is no tree in memory.
  * The field names are the contract with pipeline/src/main/kotlin/gearadvisor/pipeline/Dataset.kt.
  */
 public final class Dataset
 {
 	public static final int VERSION = 1;
-	private static final String RESOURCE = "/com/gearadvisor/dataset.json.gz";
+	private static final String RESOURCE = "/com/gearadvisor/dataset.json";
 
 	private final int[] ids;
 	private final GearItem[] items;
@@ -62,7 +62,7 @@ public final class Dataset
 		{
 			throw new IOException("Dataset missing from the plugin jar: " + RESOURCE);
 		}
-		try (InputStream in = new GZIPInputStream(raw, 1 << 15))
+		try (InputStream in = new BufferedInputStream(raw, 1 << 15))
 		{
 			return read(in);
 		}

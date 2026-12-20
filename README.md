@@ -1,39 +1,39 @@
-# Gear Advisor (private RuneLite plugin)
+# Gear Advisor
 
-Recognises the gear in your bank, tags where each item sits on the gear progression (combat styles and skilling),
-recommends upgrades with the full sell/buy chain and its cost, and suggests selling items made redundant by better
-ones. Data comes from the OSRS Wiki; prices come from the Wiki price API through RuneLite. The plugin only reads game
-state: it never clicks or automates anything. It is not published to the Plugin Hub.
+A RuneLite plugin that looks at the gear you own and tells you:
 
-The full design and roadmap: [docs/PLAN.md](docs/PLAN.md).
+- **where each item sits** on the gear progression, for every combat style and for skilling;
+- **what to upgrade next**, ranked for the biggest gain:
+  - main accounts see the full trade chain and its cost ("sell X, sell Y, buy Z: net 4.2m");
+  - ironmen see the fastest way to obtain it (drop, shop, craft, quest or minigame) and roughly how long it takes;
+- **what you no longer need**: when you own two items for the same job and one is plainly better, it suggests
+  selling, alching or dropping the weaker one.
 
-## Layout
+The plugin only reads your items, levels and quest progress. It never clicks or automates anything. By default it
+makes no network requests: prices come from RuneLite's own Wiki price feed.
 
-- `pipeline/`: Kotlin CLI that reads the Wiki and writes `data/dataset.json`
-- `plugin/`: Java 11 RuneLite plugin that bundles that dataset (gzipped) and analyses your items
-- `data/dataset.json`: the current dataset, one item per line, committed so Wiki changes show as diffs
+> Status: early development (phase 0 of [docs/PLAN.md](docs/PLAN.md)). Today it lists the gear you own by slot.
 
-## Build and test
+## For developers
 
-Needs a JDK 17 (the portable Temurin in `%LOCALAPPDATA%\TitanTools\jdk` works).
+- The plugin is at the repo root, in the layout of `runelite/example-plugin` (Plugin Hub, `build=standard`).
+- `pipeline/` is a separate Kotlin tool. It reads the OSRS Wiki and writes `src/main/resources/com/gearadvisor/dataset.json`.
+  It is not part of the plugin.
+
+Needs a JDK 17 or newer to build (the plugin itself targets Java 11).
 
 ```
-set JAVA_HOME=%LOCALAPPDATA%\TitanTools\jdk\jdk-17.0.21.1+2
-gradlew build                              :: compile + all tests (pipeline and plugin)
-gradlew :pipeline:run --args="build"       :: refresh data/dataset.json from the Wiki (cached 7 days; add --refresh)
-gradlew :plugin:run                        :: start a RuneLite developer client with Gear Advisor loaded
-gradlew :plugin:clientJar                  :: build plugin/build/libs/gear-advisor-client.jar (client + plugin)
+gradlew build                                  compile + all plugin tests
+gradlew run                                    start a RuneLite developer client with Gear Advisor loaded
+gradlew -p pipeline test                       pipeline tests (no network)
+gradlew -p pipeline run --args="build"         refresh the dataset from the Wiki (cached 7 days; add --refresh)
 ```
 
-Builds run without a Gradle daemon and with small heaps, so nothing stays in memory afterwards.
+When the repo sits inside OneDrive, build output goes to `%LOCALAPPDATA%\gear-advisor-build`, because OneDrive locks
+files while it syncs them.
 
-## Run
+## Credits and licence
 
-As with Titan Bridge, start the developer client (`gradlew :plugin:run`, or `java -jar gear-advisor-client.jar`), not
-the Jagex launcher: the Jagex launcher turns developer mode off. Log in to Jagex accounts from the RuneLite sidebar's
-account panel. Open the Gear Advisor panel (the gold shield icon), then open your bank.
-
-## Data and credits
-
-Item data is from the [Old School RuneScape Wiki](https://oldschool.runescape.wiki), licensed CC BY-NC-SA 3.0.
-Requests are throttled and cached; the User-Agent carries no personal details.
+Code: BSD 2-Clause (see LICENSE). Item data comes from the [Old School RuneScape Wiki](https://oldschool.runescape.wiki)
+under CC BY-NC-SA 3.0. The pipeline throttles and caches its Wiki requests, and its User-Agent carries no personal
+details.

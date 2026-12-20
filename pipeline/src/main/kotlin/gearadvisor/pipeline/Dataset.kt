@@ -5,7 +5,7 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * One equippable item, keyed by its game item id. This is the contract with the plugin
- * (plugin/src/main/java/com/gearadvisor/data/Dataset.java reads exactly these fields): change both together and bump
+ * (src/main/java/com/gearadvisor/data/Dataset.java reads exactly these fields): change both together and bump
  * [DATASET_VERSION].
  */
 @Serializable

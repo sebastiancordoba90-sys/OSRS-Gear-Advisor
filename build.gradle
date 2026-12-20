@@ -1,0 +1,67 @@
+// Gear Advisor: a RuneLite plugin, laid out like runelite/example-plugin for the Plugin Hub (build=standard: the hub
+// replaces this file with its own when it builds the plugin, so nothing here may be needed by the plugin itself).
+// The Wiki data pipeline in pipeline/ is a separate, offline build and is not part of the plugin.
+//   gradlew build      compile + tests
+//   gradlew run        start a RuneLite developer client with Gear Advisor loaded
+//   gradlew clientJar  build build/libs/gear-advisor-client.jar (client + plugin) for local launching; it is large
+plugins {
+    id 'java'
+}
+
+repositories {
+    mavenLocal()
+    maven {
+        url = 'https://repo.runelite.net'
+        content { includeGroupByRegex("net\\.runelite.*") }
+    }
+    mavenCentral()
+}
+
+def runeLiteVersion = 'latest.release'
+
+dependencies {
+    // Everything the plugin uses at runtime ships with RuneLite: no extra jars.
+    compileOnly group: 'net.runelite', name: 'client', version: runeLiteVersion
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation group: 'net.runelite', name: 'client', version: runeLiteVersion
+    testImplementation group: 'net.runelite', name: 'jshell', version: runeLiteVersion
+}
+
+// OneDrive locks files while it syncs them, which breaks Gradle: build outside it when the repo lives there.
+if (projectDir.absolutePath.contains('OneDrive') && System.getenv('LOCALAPPDATA')) {
+    layout.buildDirectory = new File(System.getenv('LOCALAPPDATA'), 'gear-advisor-build/plugin')
+}
+
+group = 'com.gearadvisor'
+version = '0.1.0'
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release.set(11)
+}
+
+test {
+    maxHeapSize = '512m'
+    testLogging { showStandardStreams = true }
+}
+
+def mainClassName = 'com.gearadvisor.GearAdvisorLauncher'
+
+tasks.register('run', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = mainClassName
+    jvmArgs '-ea'
+    args '--developer-mode'
+}
+
+tasks.register('clientJar', Jar) {
+    dependsOn configurations.testRuntimeClasspath
+    manifest { attributes('Main-Class': mainClassName, 'Multi-Release': true) }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from sourceSets.main.output
+    from sourceSets.test.output
+    from { configurations.testRuntimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
+    exclude 'META-INF/INDEX.LIST', 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA', '**/module-info.class'
+    archiveFileName = project.findProperty('jarName') ?: 'gear-advisor-client.jar'
+}

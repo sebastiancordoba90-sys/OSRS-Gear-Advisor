@@ -7,7 +7,7 @@ import java.nio.file.Path
 import java.time.LocalDate
 import kotlin.system.exitProcess
 
-private const val USAGE = """Usage: gradlew :pipeline:run --args="build [--refresh] [--out data/dataset.json]"
+private const val USAGE = """Usage: gradlew -p pipeline run --args="build [--refresh] [--out <path>]"
   build      read the Wiki (through the 7-day cache) and write the dataset the plugin bundles
   --refresh  ignore cached Wiki responses"""
 
@@ -15,10 +15,10 @@ fun main(args: Array<String>) {
     val cmd = args.firstOrNull()
     if (cmd != "build") { println(USAGE); exitProcess(if (cmd == null || cmd == "help") 0 else 2) }
     val refresh = "--refresh" in args
-    val out = Path.of(args.getOrNull(args.indexOf("--out") + 1)?.takeIf { "--out" in args } ?: "data/dataset.json")
+    val out = Path.of(args.getOrNull(args.indexOf("--out") + 1)?.takeIf { "--out" in args } ?: "src/main/resources/com/gearadvisor/dataset.json")
 
     val t0 = System.nanoTime()
-    val wiki = WikiClient(Path.of("pipeline/build/wiki-cache"), refresh = refresh)
+    val wiki = WikiClient(Path.of(System.getProperty("gearadvisor.cache", "pipeline/build/wiki-cache")), refresh = refresh)
     val bonuses = wiki.bucket("infobox_bonuses", BONUS_FIELDS)
     val items = wiki.bucket("infobox_item", ITEM_FIELDS)
     val joined = join(bonuses, items)

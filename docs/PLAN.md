@@ -1,15 +1,18 @@
 # Gear Advisor: implementation plan
 
-A private RuneLite plugin that reads the gear you own and does three things:
+A RuneLite plugin for the **Plugin Hub** that reads the gear you own and does three things:
 
 1. **Tags** each item with where it sits on the gear progression, for every combat style and for skilling.
-2. **Recommends upgrades**, with the full trade chain and its cost ("sell X, sell Y, buy Z: net 4.2m") and the
-   untradeable unlocks (quests, minigames, drops). Upgrades are ranked by skill and style for the biggest gain per gp.
+2. **Recommends upgrades**, ranked by skill and style for the biggest gain:
+   - **Main accounts** get the full trade chain and its cost ("sell X, sell Y, buy Z: net 4.2m"), ranked by gain per gp.
+   - **Ironmen** get the acquisition path instead (drop, shop, craft, quest, minigame), ranked by gain per hour of
+     effort.
+   - **Both** get untradeable unlocks such as Barrows gloves, Fighter torso and Fire cape.
 3. **Flags redundant gear.** When you own two items for exactly the same job and one is plainly better, it suggests
-   selling the weaker one.
+   selling the weaker one (main accounts) or alching, shop-selling or dropping it (ironmen).
 
-It takes its inspiration from OSRS Market Helper (Titan) and reuses its approach to market data. It is a separate
-project with its own repo, and it shares no code with Titan.
+It takes its inspiration from OSRS Market Helper (Titan) and uses the same price source, the OSRS Wiki real-time
+prices. It shares no code with Titan.
 
 ---
 
@@ -17,33 +20,44 @@ project with its own repo, and it shares no code with Titan.
 
 | Topic | Decision | Why |
 |---|---|---|
-| Plugin language | **Java 11**, with no third-party jars | RuneLite loads Java plugins and its API is Java. Gson, Guice, slf4j and Swing already ship with RuneLite, so the plugin adds only its own ~110 KB. Kotlin in the plugin would add ~1.7 MB of stdlib to RuneLite's memory and rules out the Plugin Hub. |
-| Data pipeline language | **Kotlin** (JVM 17) | It is modern (null safety, data classes, kotlinx.serialization) and uses the same JDK and Gradle build as the plugin, so there is no second toolchain and no `node_modules`. It runs on demand, never inside RuneLite. |
-| Build | One Gradle build with two modules, `pipeline` and `plugin` | One `gradlew` runs everything. Daemons are off and heaps are small (`gradle.properties`), so nothing is left running after a build. |
-| Distribution | Private: dev client jar, like Titan Bridge | Same launch model as Titan Bridge. Not on the Plugin Hub unless you decide otherwise. |
-| Wiki data | Read by the pipeline, written to `data/dataset.json` (committed) and bundled into the jar gzipped | The plugin never scrapes the Wiki. Every refresh shows up as a readable git diff. |
-| Prices | RuneLite's own Wiki prices by default; optional precise high/low prices | See section 5. |
-| Automation | None, ever | The plugin only reads game state. It never clicks, types or opens anything. |
+| Release | **Plugin Hub**, public repo, BSD-2 licence | A community release. The Hub builds from a commit hash listed in a `plugins/gear-advisor` file in runelite/plugin-hub. |
+| Plugin language | **Java 11**, with no third-party jars | The Hub rule: "All plugins MUST be written in Java." Gson, OkHttp, Guice, slf4j and Swing ship with RuneLite, so the plugin adds only its own ~110 KB. A new dependency would also need hash verification and slow down review. |
+| Repo layout | Plugin at the repo root, as in `runelite/example-plugin`; `build=standard` | The Hub swaps in its own `build.gradle` and gives standard builds expedited review. The plugin therefore needs no custom build steps: the dataset is committed as a plain resource. |
+| Data pipeline | **Kotlin** CLI in `pipeline/`, as its own Gradle build that the plugin build doesn't include | The Wiki scraping runs offline, on demand, and never ships in the plugin. Kotlin is fine there because the Java rule covers plugin code. It uses the same JDK and Gradle wrapper. |
+| Wiki data | The pipeline writes `src/main/resources/com/gearadvisor/dataset.json` (committed, one item per line) | The plugin never scrapes the Wiki. Every refresh is a readable diff, and shipping it is a normal Hub update. |
+| Accounts | Main, ironman, hardcore, ultimate and group ironman. Detected from the account-type varbit, with a config override | See section 4.1. |
+| Prices | RuneLite's `ItemManager` (Wiki prices, already in memory) by default. Optional precise high/low prices from the Wiki API through the **injected** OkHttp client, behind a config warning | Hub rules: no other network clients, and "a warning … explaining what data is being sent" for third-party servers. |
+| Automation | None, ever | The plugin only reads game state. It never clicks, types, inserts chat text or invokes menus (all of these are Hub-forbidden anyway). |
+
+**Hub rules that shape the code:**
+- Use the injected `OkHttpClient` and `Gson`; never create your own.
+- No reflection, JNI, subprocesses, `Thread.sleep`, `System.getenv` or `java.io` file writes. Use RuneLite's
+  `ConfigManager` for anything persistent.
+- Read resources with `getResourceAsStream`.
+- No minified code, and nothing in the `net.runelite` package.
+- Every line the plugin executes must be reviewable, so keep the plugin code plain and small.
 
 ---
 
 ## 2. Architecture
 
 ```
-  ┌─────────────────────────── pipeline (Kotlin, on demand) ───────────────────────────┐
+  ┌───────────────────── pipeline/ (Kotlin, offline, on demand) ───────────────────────┐
   │ WikiClient: throttled 1 req/1.5 s, 7-day disk cache, back-off on 429/5xx          │
   │   ├─ Bucket API: infobox_bonuses, infobox_item, recipe, storeline, dropsline,       │
   │   │              quest, recommended_equipment, infobox_monster                     │
   │   ├─ Page parses: Guide:{Melee,Ranged,Magic} Gear Progression, skill pages          │
-  │   └─ curated/*.json: effects, skilling boosts, keep-rules, requirement overrides    │
-  │ → join, rank, validate → data/dataset.json (+ coverage report)                     │
+  │   └─ curated/*.json: effects, skilling boosts, keep-rules, requirement overrides,   │
+  │                      effort estimates (kills/hour, minigame rates)                  │
+  │ → join, rank, validate → src/main/resources/.../dataset.json (+ coverage report)   │
   └────────────────────────────────────────────────────────────────────────────────────┘
-                                  │ (gzipped into the jar at build time)
-  ┌─────────────────────────── plugin (Java 11, inside RuneLite) ──────────────────────┐
-  │ Collect     bank / inventory / worn containers, skills, quests, diaries (events)   │
+                                  │ (committed; bundled as a jar resource)
+  ┌───────────────────── plugin (Java 11, repo root, inside RuneLite) ─────────────────┐
+  │ Collect     bank / inventory / worn, skills, quests, diaries, account type         │
   │ Dataset     sorted arrays, binary search, streamed load (~1 MB heap)               │
-  │ Engine      purpose groups → ladders → tiers → redundancy → upgrade chains → value │
-  │ Prices      ItemManager (default) or Wiki /latest (optional, cached 5 min)         │
+  │ Engine      purpose groups → ladders → tiers → redundancy → upgrade paths → value  │
+  │             (cost model: gp for mains, effort for ironmen)                         │
+  │ Prices      ItemManager (default) or Wiki /latest via injected OkHttp (opt-in)     │
   │ UI          side panel (Gear · Upgrades · Sell · Unlocks) + bank tag overlay       │
   └────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -54,7 +68,7 @@ The engine is pure Java with no game access (like `OwnedGear` today), so all of 
 
 ## 3. Data: what comes from where
 
-The OSRS Wiki moved its structured data to **Bucket** tables, which can be queried as JSON:
+The OSRS Wiki keeps its structured data in **Bucket** tables, which can be queried as JSON:
 `api.php?action=bucket&query=bucket('<name>').select(...).where(...).limit(5000).offset(n).run()`.
 A boolean is present (as `""`) when true and absent when false. Rows join on `page_name_sub`
 (page + version, e.g. `Black mask#(3)`).
@@ -63,20 +77,24 @@ A boolean is present (as `""`) when true and absent when false. Rows join on `pa
 |---|---|---|
 | Item ids, names, tradeable, members, buy limit | Bucket `infobox_item` (17k rows) | ✅ in dataset v1 |
 | Equipment stats, slot, attack speed and range, weapon category | Bucket `infobox_bonuses` (5.4k rows) | ✅ in dataset v1 (5,318 items) |
-| Coarse progression tiers (early, mid, late, end) per slot and style | Pages `Guide:Melee Gear Progression`, `Guide:Ranged Gear Progression`, `Guide:Magic Gear Progression` (tables under Early/F2P, Mid/Members, Late, End game) | Phase 1 |
+| Coarse progression tiers (early, mid, late, end) per slot and style | Pages `Guide:Melee Gear Progression`, `Guide:Ranged Gear Progression`, `Guide:Magic Gear Progression` | Phase 1 |
 | Fine ordering within a slot, combat and skilling | Bucket `recommended_equipment`: 508 boss, minigame and skilling pages, each with **ordered** per-slot lists. Turned into pairwise "A ranked above B on N pages" votes | Phase 1 |
 | How to get an item | `storeline` (shops, currency, price), `dropsline` (monster, rate), `recipe` (skills, materials, tools), `quest` (rewards, requirements) | Phase 1 |
+| Ironman effort | Drop rate → expected kills; `curated/effort.json` gives kills per hour for common sources and points per hour for minigames, each row citing a Wiki page | Phase 1 |
 | Equip requirements (levels, quests) | **No Bucket field holds them.** Plan: (a) parse the equipment tables on the Attack, Strength, Defence, Ranged, Magic and Prayer skill pages; (b) regex the item page lead ("requires level 70 Attack"); (c) `curated/requirements.json` overrides. The pipeline prints coverage for every item it couldn't resolve | Phase 1, **main data risk** |
 | Passive effects and sets (void, slayer helm, salve, crystal, Inquisitor, Obsidian, tools that bank ore) | `curated/effects.json`, each row citing its Wiki page | Phase 1 |
 | Skilling gains (tool speed, outfit XP %, resources saved, Graceful run energy) | `curated/skilling.json`, numbers taken from the Wiki and cited per row, plus `recommended_equipment` on skilling pages | Phase 1 |
-| Monsters for DPS reference targets | Bucket `infobox_monster` | Phase 3 |
+| General reference monsters for DPS | Bucket `infobox_monster`: a fixed set spanning low, medium and high defence | Phase 3 |
 
 **Variants.** Charged and uncharged items, ornament kits, (i) versions, broken and degraded Barrows items, and
 league and LMS copies have their own ids. The dataset keeps every id. The engine folds variants into one "family"
-(by Wiki page) for ranking, and keeps the id for pricing.
+(by Wiki page) for ranking, and keeps the id for pricing. League and LMS copies are dropped in Phase 1.
 
-**Wiki etiquette** (same rules as Titan): a descriptive User-Agent with no personal or contact details, one request
-every 1.5 s, a 7-day cache, back-off on 429. A full refresh is roughly 30–60 requests once Phase 1 is in.
+**Wiki etiquette:** a descriptive User-Agent with no personal or contact details, one request every 1.5 s, a 7-day
+cache, back-off on 429. A full refresh is roughly 30–60 requests once Phase 1 is in.
+
+**Licence:** Wiki content is CC BY-NC-SA 3.0. The dataset is credited and licensed as such (LICENSE, README). The plugin
+is free, so the non-commercial term holds.
 
 ---
 
@@ -88,15 +106,22 @@ every 1.5 s, a 7-day cache, back-off on 429. A full refresh is roughly 30–60 r
 - **Levels:** real skill levels, from `client.getRealSkillLevel`.
 - **Quests and diaries:** quest states (RuneLite `Quest` API) and achievement diary varbits. These decide what you
   can wear and which unlocks are available.
-- **Account type:** built for a **main account** (GE buying and selling). Ironman support is out of scope.
+- **Account type** (account-type varbit; config can override it):
+
+| Mode | Cost model | "Sell" becomes | Notes |
+|---|---|---|---|
+| Main | GE gp: buy at instant-buy, sell at instant-sell, minus tax | GE sell | Budget = coins + proceeds of redundant items |
+| Ironman / Hardcore | Effort (hours), plus gp only for shop purchases and alching | High alch, shop sell or drop, whichever pays more | No GE in any path |
+| Ultimate ironman | As ironman | As ironman | No bank: uses inventory, worn and looting bag. Paths that need banking are marked |
+| Group ironman | As ironman, but an item a group member could trade counts as "ask your group" | As ironman | Group storage is read when it is open |
 
 ### 4.2 Purpose groups ("the same job")
 
 Every item gets one or more **purposes**. A purpose is a slot plus a role:
 
 - **Combat roles:** melee (stab, slash or crush), ranged, magic, prayer and utility, tank (defensive). Melee weapons
-  are split by attack style as well as weapon category (whip, scimitar, godsword, …). A purpose is never assigned
-  from stats alone when a curated effect says otherwise (e.g. salve amulet, slayer helm).
+  are split by attack style as well as weapon category. A purpose is never assigned from stats alone when a curated
+  effect says otherwise (e.g. salve amulet, slayer helm).
 - **Skilling roles:** per skill and tool type (pickaxe, axe, harpoon, …), outfit pieces, and utility (Graceful, weight
   reducers).
 - **Special roles:** special-attack weapons, defence-reduction weapons, teleport jewellery, set pieces. Each is its
@@ -108,15 +133,14 @@ For each purpose, the engine builds a ranked ladder:
 
 1. The coarse tier (early, mid, late or end) from the gear progression guides.
 2. Within a tier, the order from `recommended_equipment` votes.
-3. Ties and unlisted items go by a stat score for that role, e.g. melee slash = slash attack + strength weighted;
-   magic = magic attack + magic damage %. The weights live in one table that tests can tune.
+3. Ties and unlisted items go by a stat score for that role. The weights live in one table that tests can tune.
 
 Every owned item gets a tag such as **"Melee · Body · Mid 4/9"** or **"Mining · Pickaxe · 5/8"**. The tag shows in
 the panel and as a small badge on the item in the bank.
 
-### 4.4 Redundancy: "sell the lesser of the two"
+### 4.4 Redundancy: "get rid of the lesser of the two"
 
-Suggest selling item A when you own item B and **all** of these hold:
+Suggest getting rid of item A when you own item B and **all** of these hold:
 
 - A and B share a purpose, and A has no other purpose that B does not cover.
 - B **dominates** A: B is at least as good on every stat that matters for the role and better on at least one, and
@@ -126,61 +150,78 @@ Suggest selling item A when you own item B and **all** of these hold:
   - it is needed for a STASH unit or clue step;
   - it is a pure or defence-capped option;
   - it is a component of something you are still building, e.g. a dragon defender before an avernic defender.
-- A is tradeable. An untradeable A gets "redundant: you can drop it or put it in your POH" instead.
 
-Each suggestion shows the reason ("Rune scimitar is beaten by Abyssal whip on every melee stat"), the sale proceeds
-after GE tax (high alchemy value if that pays more), and a "keep" button that hides it for good.
+How to get rid of it depends on the account:
 
-### 4.5 Upgrade chains and cost
+- **Main, tradeable:** GE sell. The proceeds are shown after tax, or the high alch value if that pays more.
+- **Ironman:** the best of high alch, shop sell or drop.
+- **Untradeable:** "redundant: you can drop it or put it in your POH".
+
+Each suggestion shows the reason ("Rune scimitar is beaten by Abyssal whip on every melee stat") and has a "keep"
+button that hides it for good (stored in RuneLite config).
+
+### 4.5 Upgrade paths and cost
 
 For each purpose where something better exists and you can use it now (or will after named requirements), the engine
-builds the cheapest chain:
+builds the cheapest path under your account's cost model.
 
+**Main:**
 ```
 Sell  Rune scimitar           +18.5k   (GE, after 2% tax)
 Sell  Dragon scimitar         +58.1k
 Buy   Abyssal whip          −1.43m
                             ───────
-Net cost                     1.35m    Gain: +11.8% melee DPS (slash, vs reference targets)
+Net cost                     1.35m    Gain: +11.8% melee DPS (slash, vs reference monsters)
 ```
-
 - **Proceeds:** items that become redundant once you own the target are sold at the instant-sell price, minus GE
-  tax (2%, capped at 5m per item, with the Wiki's exempt list).
+  tax (2%, capped at 5m per item, with the exempt list).
 - **Buy cost:** the cheaper of the finished item and its parts, from the `recipe` bucket. Examples: dragon defender +
-  avernic hilt, or a base item + ornament kit when the plain item is cheaper.
-- **Upgrades from what you own:** when the target is built from something you already have, the chain is just the
+  avernic hilt, or a base item + ornament kit.
+- **Upgrades from what you own:** when the target is built from something you already have, the path is just the
   missing part.
-- **Untradeable unlocks:** these show effort instead of gp, e.g. "Complete Recipe for Disaster → buy from the RFD
-  chest (130k)", "Barbarian Assault: ~N waves for Fighter torso", "Fire cape: TzHaar Fight Cave". Their requirements
-  come from the quest and storeline data.
+
+**Ironman:**
+```
+Kill  Abyssal demons (Slayer 85)   ~512 kills for a whip (1/512)   ≈ 6.8 h at 75 kills/h
+Alch  Rune scimitar                +15.0k
+                                   Gain: +11.8% melee DPS · ≈ 6.8 h
+```
+- **Effort:** expected kills (1 ÷ drop rate) × time per kill from `effort.json`; shop purchases in gp or the shop's
+  currency; crafting in materials and their own sources (one level deep, then "you also need: …").
+- **Several sources:** the engine picks the fastest one you meet the requirements for, and lists the others.
+
+**Untradeable unlocks (both):** these show requirements and effort, e.g. "Complete Recipe for Disaster → buy from the
+RFD chest (130k)" or "Fire cape: TzHaar Fight Cave".
 
 ### 4.6 Biggest bang for your buck
 
-The score is the gain divided by the net cost, ranked per style and per skill:
+The score is the gain divided by the cost: **gp** for mains, **hours** for ironmen. It is ranked per style and per
+skill.
 
 - **Combat gain:** DPS change using the standard OSRS formulas (effective level, max hit, attack roll vs defence roll,
-  attack speed). They run with your real levels and an assumed setup: boosting potion and prayer, set in config
-  (default: super combat with Piety for melee, ranging potion with Rigour if unlocked, …). The DPS is averaged over a
-  small set of **general reference monsters** from `infobox_monster`, chosen to span low, medium and high defence (no boss-specific targets). Sets and
-  passives are applied from `effects.json`.
+  attack speed).
+  - It runs with your real levels and an assumed setup: boosting potion and prayer, set in config (default: super
+    combat with Piety for melee, ranging potion with Rigour if unlocked, …).
+  - The DPS is averaged over the **general reference monsters**.
+  - Sets and passives come from `effects.json`.
 - **Skilling gain:** % faster XP, % more resources, or % XP bonus, from `skilling.json`.
-- **Result:** an "Upgrades" list per style and per skill, e.g. "Best 5m for Melee", "Best value for Mining". A budget
-  box filters the list to what you can afford: coins plus the sale proceeds of your redundant items.
+- **Result:** an "Upgrades" list per style and per skill. Mains get a budget box: coins plus the proceeds of
+  redundant items. Ironmen get a "time I want to spend" filter.
 
 ---
 
-## 5. Prices ("re-market data")
+## 5. Prices
 
-Confirmed: use **the same source as the Market Helper**, the OSRS Wiki real-time price API.
+Same source as the Market Helper: the OSRS Wiki real-time price API. Prices only matter for main accounts; ironmen use
+them only to compare alch value with shop value.
 
 | Mode | Source | Memory and network |
 |---|---|---|
 | Default | RuneLite `ItemManager` prices (Wiki-based, already in memory) | Zero extra |
-| Precise (config) | `prices.runescape.wiki/api/v1/osrs/latest` (instant-buy high, instant-sell low) + `/24h` for volume. Streamed parse that keeps only dataset ids | One request only while the panel is open, at most every 5 min. ~50 KB of heap |
-| Trend (later, optional) | If Titan's local market cache exists, read-only 30-day trend for an item ("price is dipping, wait"). No coupling if Titan isn't installed | Read on demand |
+| Precise (config, off by default, warning text) | `prices.runescape.wiki/api/v1/osrs/latest` (instant-buy high, instant-sell low) + `/24h` volume. Uses the **injected OkHttp client**. Streamed parse that keeps only dataset ids | One request only while the panel is open, at most every 5 min. ~50 KB heap. The warning says it sends nothing but a plain request for public prices |
 
-Buy steps use the high price and sell steps use the low price, so the net cost is what you'd actually pay. Items with
-too little 24 h volume get a "slow to sell" note.
+Buy steps use the high price and sell steps use the low price. Items with too little 24 h volume get a "slow to sell"
+note.
 
 ---
 
@@ -188,13 +229,13 @@ too little 24 h volume get a "slow to sell" note.
 
 - **Side panel** with four tabs:
   - **Gear:** what you own, by style and slot, with tier tags.
-  - **Upgrades:** ranked chains per style and skill, with a budget box.
-  - **Sell:** redundant items, reasons and total proceeds.
+  - **Upgrades:** ranked paths per style and skill, with a budget or time filter.
+  - **Sell:** redundant items and what to do with them; called "Clear out" for ironmen.
   - **Unlocks:** untradeable upgrades and what they need.
 - **Bank overlay** (`WidgetItemOverlay`, drawn only while the bank is open): a small tier badge in one corner and a
-  coin marker on items suggested for sale. Both can be switched off in config.
-- **Plain trader-facing wording**, as in Titan: no formulas in lists. The numbers behind a ranking sit in an
-  expandable "Details" block.
+  marker on items suggested for removal. Both can be switched off in config.
+- **Plain wording:** no formulas in lists. The numbers behind a ranking sit in an expandable "Details" block.
+- **Hub listing:** an `icon.png` at the repo root (at most 48×72 px) and a README with screenshots.
 
 ---
 
@@ -202,10 +243,9 @@ too little 24 h volume get a "slow to sell" note.
 
 | Budget | Target | Today |
 |---|---|---|
-| Plugin jar (without the RuneLite client) | < 1 MB | 110 KB |
-| Bundled dataset (gzipped) | < 500 KB | 93 KB |
+| Plugin jar | < 1 MB | 110 KB |
 | Dataset heap once loaded | < 8 MB with every Phase 1 field | ~1.1 MB |
-| Dataset load | < 1 s (test fails above it) | 46 ms |
+| Dataset load | < 1 s (test fails above it) | 31–46 ms |
 | Analysis of a full bank (~1,000 items) | < 50 ms, off the client thread | phase 2 test |
 | Work when nothing changes | **none**: no polling, no timers | ✅ |
 | Network by default | none | ✅ |
@@ -218,31 +258,31 @@ How it stays small:
   client thread.
 - **Compact data.** Arrays and shorts instead of boxed maps, interned strings, and a streamed JSON read.
 - **Off the hot path.** The pipeline does the heavy work offline, so the plugin never parses wikitext.
+- **On the dev machine:** builds run without daemons, with small heaps, and outside OneDrive
+  (`%LOCALAPPDATA%\gear-advisor-build`).
 
 ---
 
 ## 8. Repo layout
 
 ```
-OSRS Gear Advisor/
-├─ CLAUDE.md, README.md, CHANGELOG.md
-├─ docs/PLAN.md                 this file
-├─ data/dataset.json            pipeline output, one item per line (committed, diffable)
-├─ settings.gradle.kts, gradle.properties, gradlew(.bat), gradle/wrapper/
-├─ pipeline/                    Kotlin CLI
-│  ├─ curated/                  hand-kept tables (effects, skilling, keep rules, requirement overrides)
-│  └─ src/main/kotlin/gearadvisor/pipeline/
-│     ├─ WikiClient.kt          throttle, cache, retry, User-Agent
-│     ├─ Bucket.kt              Bucket paging + JSON helpers
-│     ├─ Dataset.kt             the dataset contract + joins
-│     └─ Main.kt                `build` command
-└─ plugin/                      Java 11 RuneLite plugin
-   └─ src/main/java/com/gearadvisor/
-      ├─ GearAdvisorPlugin.java events → debounce → analyse → panel
-      ├─ data/                  Dataset, GearItem, Slot, OwnedGear
-      ├─ engine/                (phase 2+) purposes, ladders, redundancy, chains, dps, value
-      ├─ prices/                (phase 3)
-      └─ ui/                    GearPanel, Icons, (phase 4) overlay
+OSRS Gear Advisor/                 (repo root = the plugin, as the Plugin Hub expects)
+├─ build.gradle, settings.gradle   plugin build (replaced by the Hub's own when it builds: build=standard)
+├─ runelite-plugin.properties      Hub manifest
+├─ LICENSE                         BSD-2 (code) + CC BY-NC-SA note (Wiki data)
+├─ README.md, CLAUDE.md, CHANGELOG.md, docs/PLAN.md
+├─ src/main/java/com/gearadvisor/
+│  ├─ GearAdvisorPlugin.java       events → debounce → analyse → panel
+│  ├─ data/                        Dataset, GearItem, Slot, OwnedGear
+│  ├─ engine/                      (phase 2+) account, purposes, ladders, redundancy, paths, dps, value
+│  ├─ prices/                      (phase 3)
+│  └─ ui/                          GearPanel, Icons, (phase 4) overlay
+├─ src/main/resources/com/gearadvisor/dataset.json   pipeline output, one item per line
+├─ src/test/java/com/gearadvisor/  unit tests + GearAdvisorLauncher (dev client)
+└─ pipeline/                       separate Kotlin build, never part of the plugin
+   ├─ settings.gradle.kts, build.gradle.kts, gradle.properties
+   ├─ curated/                     hand-kept tables (effects, skilling, effort, keep rules, requirement overrides)
+   └─ src/main/kotlin/gearadvisor/pipeline/  WikiClient, Bucket, Dataset, Main
 ```
 
 ---
@@ -251,29 +291,35 @@ OSRS Gear Advisor/
 
 | # | Deliverable | Done when |
 |---|---|---|
-| **0** ✅ | Repo, build, Wiki client, dataset v1 (stats + item flags), plugin that recognises your gear by slot | `gradlew build` green, dataset bundled, panel lists your bank gear |
-| **1** | Full dataset: requirements, acquisition sources, progression guide tiers, recommended-equipment votes, curated effects and skilling tables, item families. A coverage report | ≥ 95% of tradeable gear has requirements; every curated row cites a Wiki page |
-| **2** | Engine: player state, purpose groups, ladders, tier tags, redundancy rules | Fixture banks (early, mid, late, skiller) give the expected tags and sell suggestions |
-| **3** | Prices, upgrade chains with net cost, DPS model, skilling gains, bang-for-buck ranking | DPS matches the Wiki DPS calculator within 1% on 20 reference setups |
-| **4** | UI: four tabs, bank overlay, keep-list, config | Usable end to end in the dev client |
-| **5** | Polish: Titan trend integration, performance pass against section 7, weekly data refresh with a diff summary | All budgets green |
+| **0** ✅ | Repo in Plugin Hub layout, both builds, Wiki client, dataset v1 (stats + item flags), plugin that recognises your gear by slot | `gradlew build` green, panel lists your bank gear |
+| **1** | Full dataset: requirements, acquisition sources, effort table, progression guide tiers, recommended-equipment votes, curated effects and skilling tables, item families. A coverage report | ≥ 95% of tradeable gear has requirements; every curated row cites a Wiki page |
+| **2** | Engine: account type, player state, purpose groups, ladders, tier tags, redundancy rules | Fixture banks (early, mid, late, skiller; main and each ironman mode) give the expected tags and suggestions |
+| **3** | Prices, upgrade paths with cost (gp and effort), DPS model, skilling gains, bang-for-buck ranking | DPS matches the Wiki DPS calculator within 1% on 20 reference setups |
+| **4** | UI: four tabs, bank overlay, keep-list, config with the network warning | Usable end to end in the dev client, on a main and an ironman |
+| **5** | Release: icon, README screenshots, Hub rules self-review, repo made public, PR to runelite/plugin-hub | The PR is merged |
+| **6** | After release: data refresh routine (pipeline run, diff summary, Hub update PR), performance pass against section 7 | Budgets green; a refresh is one command and one PR |
 
 ---
 
 ## 10. Testing
 
 - **Pipeline:** Kotlin unit tests on recorded Bucket rows. Tests never touch the network.
-- **Plugin:** JUnit tests for the engine on synthetic datasets and fixture banks, plus the budget tests in section 7.
-- **Data checks:** the pipeline fails the build on broken invariants: every item has a slot, no duplicate ids, the
-  item count doesn't drop more than 5% from the last dataset, and items everyone knows (whip, Barrows gloves, Bandos
-  chestplate) are present with the right stats.
-- **Manual:** launch the dev client (`gradlew :plugin:run`), open your bank, check the panel.
+- **Plugin:** JUnit tests for the engine on synthetic datasets and fixture banks, for every account mode, plus the
+  budget tests in section 7.
+- **Data checks:** the pipeline fails on broken invariants: every item has a slot, no duplicate ids, the item count
+  doesn't drop more than 5% from the last dataset, and items everyone knows (whip, Barrows gloves, Bandos chestplate)
+  are present with the right stats.
+- **Hub rules check:** a test scans `src/main` for forbidden APIs (reflection, `java.net.http`, `HttpURLConnection`,
+  `new OkHttpClient`, `new Gson`, `Thread.sleep`, `System.getenv`, `java.io.File*` writes, `Runtime`), so a slip fails
+  the build before a reviewer sees it.
+- **Manual:** launch the dev client (`gradlew run`), open your bank, check the panel, on a main and an ironman.
 
 ---
 
 ## 11. Decided
 
-- Main account (not ironman).
-- Prices: the same Wiki real-time price API as the Market Helper.
+- Released on the Plugin Hub; both main and ironman accounts (all ironman modes) are supported.
+- Prices: the same Wiki real-time price API as the Market Helper (via RuneLite by default).
 - DPS: general reference monsters spanning low, medium and high defence.
-- Private repo on GitHub; not on the Plugin Hub.
+- The GitHub repo stays private while the plugin is built and becomes public at release (Phase 5), because the Hub
+  needs a public repo.
