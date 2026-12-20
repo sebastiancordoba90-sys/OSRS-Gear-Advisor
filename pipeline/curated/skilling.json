@@ -1,7 +1,7 @@
 {
   "_about": "Skilling gear the Wiki has no structured table for. Tools are ranked by the level their skill needs; outfits are tagged by skill. Every page and pattern must match an item in the dataset or the pipeline stops.",
   "tools": [
-    {"skill": "Mining", "tool": "pickaxe", "match": "pickaxe", "wiki": "Pickaxe"},
+    {"skill": "Mining", "tool": "pickaxe", "match": "pickaxe", "wiki": "Pickaxe", "level1": ["Bronze pickaxe", "Iron pickaxe"]},
     {"skill": "Woodcutting", "tool": "axe", "match": "(^|\\s)axe\\b", "exclude": "battleaxe|felling|pickaxe|greataxe", "wiki": "Axe"},
     {"skill": "Woodcutting", "tool": "felling axe", "match": "felling axe", "wiki": "Felling axe"},
     {"skill": "Fishing", "tool": "harpoon", "match": "harpoon", "wiki": "Harpoon"}

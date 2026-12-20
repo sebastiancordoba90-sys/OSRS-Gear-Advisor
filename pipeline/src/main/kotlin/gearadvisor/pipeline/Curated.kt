@@ -6,7 +6,11 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 @Serializable
-data class Tool(val skill: String, val tool: String, val match: String, val exclude: String? = null, val wiki: String)
+data class Tool(
+    val skill: String, val tool: String, val match: String, val exclude: String? = null, val wiki: String,
+    /** Pages that need level 1, which the Wiki leaves unstated (bronze and iron tools). */
+    val level1: List<String> = emptyList(),
+)
 
 @Serializable
 data class Outfit(
@@ -106,8 +110,9 @@ fun applyCurated(items: List<Item>, reqs: Map<String, Map<String, Int>>, skillin
     val ladders = skilling.tools.mapNotNull { tool ->
         val ex = tool.exclude?.let { Regex(it, RegexOption.IGNORE_CASE) }
         val ranked = matching(tool.match).filter { ex?.containsMatchIn(it) != true }
-            .mapNotNull { pg -> reqs[pg]?.get(tool.skill)?.let { pg to it } }
+            .mapNotNull { pg -> (reqs[pg]?.get(tool.skill) ?: if (pg in tool.level1) 1 else null)?.let { pg to it } }
             .sortedWith(compareBy({ it.second }, { it.first }))
+        tool.level1.filter { it !in pages }.forEach { problems += "skilling.json tool ${tool.tool}: no item '$it'" }
         if (ranked.isEmpty()) { problems += "skilling.json tool ${tool.tool}: no matching item with a ${tool.skill} requirement"; null }
         else {
             ranked.forEach { tag(it.first, "tool:${tool.skill}") }

@@ -1,0 +1,370 @@
+package com.gearadvisor.engine;
+
+import com.gearadvisor.data.Dataset;
+import com.gearadvisor.data.GearItem;
+import com.gearadvisor.data.Ladder;
+import com.gearadvisor.data.OwnedGear;
+import com.gearadvisor.data.Slot;
+import com.gearadvisor.data.Source;
+import com.gearadvisor.engine.Analysis.Owned;
+import com.gearadvisor.engine.Analysis.Suggestion;
+import com.gearadvisor.engine.Purpose.Role;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Tags the gear you own with its progression tier and finds items made redundant by better ones you own. Pure: it
+ * reads only the dataset and the snapshot it is given, so it runs off the client thread and is tested without a game.
+ * Built once per dataset; the indexes it keeps are small (one entry per ladder rung and per crafting material).
+ */
+public final class Engine
+{
+	/** A rung on a ladder. */
+	private static final class Rung
+	{
+		final Ladder ladder;
+		final int index;
+
+		Rung(Ladder ladder, int index)
+		{
+			this.ladder = ladder;
+			this.index = index;
+		}
+	}
+
+	private final Dataset ds;
+	private final Map<String, List<Rung>> rungs = new HashMap<>();          // page → its ladder places
+	private final Map<String, GearItem> byPage = new HashMap<>();           // ladder pages → an item, for estimates
+	private final Map<String, List<GearItem>> madeFrom = new HashMap<>();   // material name → gear made from it
+
+	public Engine(Dataset ds)
+	{
+		this.ds = ds;
+		for (Ladder l : ds.ladders())
+		{
+			for (int i = 0; i < l.size(); i++)
+			{
+				rungs.computeIfAbsent(l.page(i), k -> new ArrayList<>(2)).add(new Rung(l, i));
+			}
+		}
+		for (int i = 0; i < ds.size(); i++)
+		{
+			GearItem item = ds.at(i);
+			if (rungs.containsKey(item.page()))
+			{
+				byPage.putIfAbsent(item.page(), item);
+			}
+			for (Source s : item.sources)
+			{
+				if (s.type == Source.Type.MAKE)
+				{
+					for (String m : s.materials)
+					{
+						madeFrom.computeIfAbsent(m, k -> new ArrayList<>(1)).add(item);
+					}
+				}
+			}
+		}
+	}
+
+	public Dataset dataset()
+	{
+		return ds;
+	}
+
+	/**
+	 * @param ids  canonical item ids you own (bank, inventory, worn, looting bag); repeats are merged
+	 * @param qty  quantities, parallel to ids
+	 * @param keep names of items you chose to keep: never suggested
+	 */
+	public Analysis analyse(PlayerState player, int[] ids, int[] qty, Set<String> keep)
+	{
+		Map<Slot, List<OwnedGear.Entry>> entries = OwnedGear.summarize(ds, ids, qty);
+		Map<Slot, List<Owned>> gear = new EnumMap<>(Slot.class);
+		Map<String, List<Owned>> bySlot = new HashMap<>();
+		Set<String> ownedPages = new HashSet<>();
+		entries.forEach((slot, list) ->
+		{
+			List<Owned> out = new ArrayList<>(list.size());
+			for (OwnedGear.Entry e : list)
+			{
+				List<Purpose> purposes = Roles.of(e.item);
+				Owned o = new Owned(e.item, e.quantity, purposes, tier(e.item, purposes));
+				out.add(o);
+				bySlot.computeIfAbsent(Purpose.ladderSlot(e.item), k -> new ArrayList<>()).add(o);
+				ownedPages.add(e.item.page());
+			}
+			gear.put(slot, Collections.unmodifiableList(out));
+		});
+
+		List<Suggestion> redundant = new ArrayList<>(), kept = new ArrayList<>();
+		if (player.levelsKnown())
+		{
+			for (List<Owned> group : bySlot.values())
+			{
+				for (Owned a : group)
+				{
+					if (!keep.contains(a.item.name))
+					{
+						judge(a, group, player, ownedPages, redundant, kept);
+					}
+				}
+			}
+		}
+		Comparator<Suggestion> order = Comparator.comparing((Suggestion s) -> s.item.slot).thenComparing(s -> s.item.name);
+		redundant.sort(order);
+		kept.sort(order);
+		return new Analysis(player, Collections.unmodifiableMap(gear), Collections.unmodifiableList(redundant),
+			Collections.unmodifiableList(kept));
+	}
+
+	// ---- redundancy ------------------------------------------------------------------------------------------------
+
+	/**
+	 * a is redundant when, for every purpose it has, some other item you own and can wear is at least as good, one of
+	 * them is strictly better somewhere, and each of them carries every curated tag a has (set bonus, task bonus,
+	 * teleport, outfit...). Special-attack weapons are never redundant. An item still needed to make a better item you
+	 * don't have yet is kept.
+	 */
+	private void judge(Owned a, List<Owned> sameSlot, PlayerState player, Set<String> ownedPages,
+		List<Suggestion> redundant, List<Suggestion> kept)
+	{
+		if (a.purposes.isEmpty() || a.item.hasTag("special"))
+		{
+			return;
+		}
+		List<Owned> candidates = new ArrayList<>();
+		for (Owned b : sameSlot)
+		{
+			if (b != a && player.canWear(b.item) && canReplace(b.item, a.item))
+			{
+				candidates.add(b);
+			}
+		}
+		if (candidates.isEmpty())
+		{
+			return;
+		}
+		List<GearItem> by = new ArrayList<>(2);
+		boolean strict = false;
+		for (Purpose p : a.purposes)
+		{
+			GearItem best = null;
+			int bestCmp = -1;
+			for (Owned b : candidates)
+			{
+				int c = Roles.compare(p, a.item, b.item, toolRank(p, a.item), toolRank(p, a.item, b.item));
+				// prefer strictly better, then an item already named, so the reason lists as few items as possible
+				if (c > bestCmp || (c == bestCmp && c >= 0 && !by.contains(best) && by.contains(b.item)))
+				{
+					best = b.item;
+					bestCmp = c;
+				}
+			}
+			if (bestCmp < 0)
+			{
+				return;
+			}
+			strict |= bestCmp > 0;
+			if (!by.contains(best))
+			{
+				by.add(best);
+			}
+		}
+		if (!strict)
+		{
+			return;
+		}
+		GearItem wanted = betterProduct(a, by, ownedPages);
+		if (wanted != null)
+		{
+			kept.add(new Suggestion(a.item, a.quantity, by, a.purposes, null, "Used to make " + wanted.page()));
+			return;
+		}
+		redundant.add(new Suggestion(a.item, a.quantity, by, a.purposes, Disposal.of(a.item, player.account), null));
+	}
+
+	/**
+	 * Whether b may replace a as far as curated tags go: b carries every tag a has (tool tags aside: tools compare by
+	 * ladder), and b doesn't use up charges unless a does too, so a crystal pickaxe never retires a dragon pickaxe.
+	 */
+	static boolean canReplace(GearItem b, GearItem a)
+	{
+		boolean aCharged = a.hasTag(CHARGED);
+		if (b.hasTag(CHARGED) && !aCharged)
+		{
+			return false;
+		}
+		for (String t : a.tags)
+		{
+			if (!t.startsWith("tool:") && !t.equals(CHARGED) && !b.hasTag(t))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static final String CHARGED = "charged";
+
+	/**
+	 * An item made from a, that you don't own, and that would be strictly better than every item that beats a on a's
+	 * first purpose: a dragon defender is kept while you have no avernic defender.
+	 */
+	private GearItem betterProduct(Owned a, List<GearItem> beaters, Set<String> ownedPages)
+	{
+		Purpose p = a.purposes.get(0);
+		for (GearItem x : madeFrom.getOrDefault(a.item.name, Collections.emptyList()))
+		{
+			if (ownedPages.contains(x.page()) || !Purpose.ladderSlot(x).equals(p.slot))
+			{
+				continue;
+			}
+			boolean beatsAll = true;
+			for (GearItem b : beaters)
+			{
+				if (Roles.compare(p, b, x, toolRank(p, b), toolRank(p, b, x)) <= 0)
+				{
+					beatsAll = false;
+					break;
+				}
+			}
+			if (beatsAll)
+			{
+				return x;
+			}
+		}
+		return null;
+	}
+
+	/** An item's place on the tool ladder for this purpose's skill, or -1 (also -1 for purposes that aren't tools). */
+	private int toolRank(Purpose p, GearItem item)
+	{
+		Ladder l = toolLadder(p, item);
+		return l == null ? -1 : l.indexOf(item.page());
+	}
+
+	/** b's place on the same tool ladder as a, or -1. */
+	private int toolRank(Purpose p, GearItem a, GearItem b)
+	{
+		Ladder l = toolLadder(p, a);
+		return l == null ? -1 : l.indexOf(b.page());
+	}
+
+	private Ladder toolLadder(Purpose p, GearItem item)
+	{
+		if (p.role != Role.TOOL)
+		{
+			return null;
+		}
+		String prefix = "skill:" + p.detail + "/";
+		for (Rung r : rungs.getOrDefault(item.page(), Collections.emptyList()))
+		{
+			if (r.ladder.key.startsWith(prefix))
+			{
+				return r.ladder;
+			}
+		}
+		return null;
+	}
+
+	// ---- tiers -----------------------------------------------------------------------------------------------------
+
+	/**
+	 * The item's place on the ladder of its first purpose that has one; then any ladder for its slot that lists it;
+	 * then an estimate from its stats on its first combat ladder.
+	 */
+	private TierTag tier(GearItem item, List<Purpose> purposes)
+	{
+		List<Rung> mine = rungs.getOrDefault(item.page(), Collections.emptyList());
+		for (Purpose p : purposes)
+		{
+			String key = p.ladderKey();
+			String toolPrefix = p.role == Role.TOOL ? "skill:" + p.detail + "/" : null;
+			for (Rung r : mine)
+			{
+				if (r.ladder.key.equals(key) || (toolPrefix != null && r.ladder.key.startsWith(toolPrefix)))
+				{
+					return placed(p.label(), r);
+				}
+			}
+		}
+		String slotSuffix = "/" + Purpose.ladderSlot(item);
+		for (Rung r : mine)
+		{
+			if (r.ladder.key.endsWith(slotSuffix))
+			{
+				return placed(labelOf(r.ladder.key), r);
+			}
+		}
+		for (Purpose p : purposes)
+		{
+			if (p.role == Role.MELEE || p.role == Role.RANGED || p.role == Role.MAGIC)
+			{
+				Ladder l = ds.ladder(p.ladderKey());
+				return l == null ? null : estimated(p.label(), l, item, p.ladderKey().substring(0, p.ladderKey().indexOf('/')));
+			}
+		}
+		return null;
+	}
+
+	private static TierTag placed(String label, Rung r)
+	{
+		Ladder l = r.ladder;
+		String tier = l.tier(r.index);
+		if (tier == null)
+		{
+			return new TierTag(label, l.key, null, r.index + 1, l.size(), false);
+		}
+		int rank = 0, of = 0;
+		for (int i = 0; i < l.size(); i++)
+		{
+			if (tier.equals(l.tier(i)))
+			{
+				of++;
+				if (i <= r.index)
+				{
+					rank++;
+				}
+			}
+		}
+		return new TierTag(label, l.key, tier, rank, of, false);
+	}
+
+	/** The tier of the ladder rung whose stats are nearest above the item's; null when the ladder has no tiers. */
+	private TierTag estimated(String label, Ladder l, GearItem item, String style)
+	{
+		double score = Roles.styleScore(item, style);
+		int below = 0;
+		for (int i = 0; i < l.size(); i++)
+		{
+			GearItem m = byPage.get(l.page(i));
+			if (m != null && Roles.styleScore(m, style) < score)
+			{
+				below++;
+			}
+		}
+		String tier = l.size() == 0 ? null : l.tier(Math.min(below, l.size() - 1));
+		return tier == null ? null : new TierTag(label, l.key, tier, 0, 0, true);
+	}
+
+	/** "melee/body" → "Melee · Body"; "skill:Mining/pickaxe" → "Mining · Pickaxe". */
+	static String labelOf(String key)
+	{
+		String k = key.startsWith("skill:") ? key.substring(6) : key;
+		int slash = k.indexOf('/');
+		return cap(k.substring(0, slash)) + " · " + cap(k.substring(slash + 1));
+	}
+
+	private static String cap(String s)
+	{
+		return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+	}
+}

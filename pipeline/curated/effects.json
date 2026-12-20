@@ -1,5 +1,5 @@
 {
-  "_about": "Items whose value is not in their stats: set effects, task or target bonuses, teleports. Gear Advisor never calls such an item redundant unless the better item shares the tag. Every pattern must match at least one item page.",
+  "_about": "Items whose value is not in their stats: set effects, task or target bonuses, teleports. Gear Advisor never calls such an item redundant unless the better item shares the tag. The charged tag works the other way: an item that uses up charges never makes a charge-free item redundant. Every pattern must match at least one item page.",
   "tags": [
     {"tag": "slayer-task", "wiki": "Slayer helmet", "match": ["slayer helmet", "^Black mask"]},
     {"tag": "undead", "wiki": "Salve amulet", "match": ["^Salve amulet"]},
@@ -14,6 +14,13 @@
     {"tag": "target:leafy", "wiki": "Leaf-bladed sword", "match": ["^Leaf-bladed"]},
     {"tag": "target:vampyres", "wiki": "Vampyre", "match": ["^Blisterwood", "^Ivandis flail", "^Rod of ivandis"]},
     {"tag": "tank", "wiki": "Dinh's bulwark", "match": ["^Dinh's bulwark"]},
+    {"tag": "infernal", "wiki": "Infernal pickaxe", "match": ["^Infernal (pickaxe|axe|harpoon)"]},
+    {"tag": "charged", "wiki": "Degradation", "match": [
+      "^Crystal (pickaxe|axe|felling axe|harpoon|bow|halberd|shield|helm|body|legs)", "^Bow of Faerdhinen",
+      "^Blade of Saeldor", "blowpipe", "^Trident of the", "sanguinesti staff", "Scythe of Vitur", "tumeken's shadow",
+      "^(Serpentine|Tanzanite|Magma) helm", "^Toxic staff", "^(Craw's|Webweaver|Venator) bow",
+      "^(Ursine|Viggora's) chainmace", "^(Thammaron's|Accursed) sceptre", "^Tome of (Fire|Water|Earth)"
+    ]},
     {"tag": "teleport", "wiki": "Teleportation#Jewellery", "match": [
       "^Amulet of glory", "^Ring of dueling", "^Games necklace", "^Skills necklace", "^Combat bracelet", "^Ring of wealth",
       "^Necklace of passage", "^Burning amulet", "^Digsite pendant", "^Ring of returning", "^Slayer ring", "^Xeric's talisman",

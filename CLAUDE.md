@@ -39,8 +39,13 @@ Inspiration: `../OSRS Market Helper` (Titan); this project shares no code with i
 | Drops, shops, recipes | `Sources.kt` |
 | Ladders: guides, recommended equipment, Bradley–Terry, style/slot fit | `Progression.kt` |
 | Curated tables (effects, outfits, tools, metal tiers) | `pipeline/curated/*.json`, loaded and validated in `Curated.kt` |
-| Item events, debounce, analysis trigger | `src/main/java/com/gearadvisor/GearAdvisorPlugin.java` |
+| Item, stat and varbit events, debounce, analysis trigger | `src/main/java/com/gearadvisor/GearAdvisorPlugin.java` |
+| Settings (account mode override) | `GearAdvisorConfig.java` |
 | Owned gear grouping | `data/OwnedGear.java` |
+| Purposes and "at least as good" rules (one place) | `engine/Roles.java` |
+| Redundancy, kept-for-building, tier tags, indexes | `engine/Engine.java` |
+| Account mode, levels, disposal | `engine/AccountType.java`, `PlayerState.java`, `Disposal.java` |
+| Engine fixture banks (every account mode) | `src/test/java/com/gearadvisor/engine/EngineTest.java` |
 | Side panel | `ui/GearPanel.java` |
 | The bundled dataset | `src/main/resources/com/gearadvisor/dataset.json` (written by the pipeline; never edit by hand) |
 | Hub manifest | `runelite-plugin.properties` |

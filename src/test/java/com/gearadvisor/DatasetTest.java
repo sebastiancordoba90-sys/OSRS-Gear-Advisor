@@ -6,6 +6,7 @@ import com.gearadvisor.data.Ladder;
 import com.gearadvisor.data.Skills;
 import com.gearadvisor.data.Source;
 import com.gearadvisor.data.Slot;
+import com.gearadvisor.engine.Engine;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -92,9 +93,12 @@ public class DatasetTest
 		long t0 = System.nanoTime();
 		Dataset ds = Dataset.loadBundled();
 		long ms = (System.nanoTime() - t0) / 1_000_000;
+		Engine engine = new Engine(ds);   // what the plugin holds: the dataset plus the engine indexes
+		long engineMs = (System.nanoTime() - t0) / 1_000_000 - ms;
 		System.gc();
 		long kib = (rt.totalMemory() - rt.freeMemory() - before) / 1024;
-		System.out.println("Bundled dataset: " + ds.size() + " items, load " + ms + " ms, ~" + kib + " KiB retained");
+		System.out.println("Bundled dataset: " + engine.dataset().size() + " items, load " + ms + " ms + engine "
+			+ engineMs + " ms, ~" + kib + " KiB retained");
 
 		assertTrue("too few items: " + ds.size(), ds.size() > 3000);
 		GearItem whip = ds.get(4151);
@@ -110,6 +114,6 @@ public class DatasetTest
 		assertTrue(melee.indexOf("Abyssal whip") > melee.indexOf("Rune scimitar"));
 		assertNotNull(ds.ladder("skill:Mining/pickaxe"));
 		assertTrue("load took " + ms + " ms", ms < 1000);
-		assertTrue("dataset heap " + kib + " KiB is over the 8 MB budget", kib < 8 * 1024);
+		assertTrue("dataset and engine heap " + kib + " KiB is over the 8 MB budget", kib < 8 * 1024);
 	}
 }

@@ -1,0 +1,66 @@
+package com.gearadvisor.engine;
+
+import com.gearadvisor.data.GearItem;
+import com.gearadvisor.data.Skills;
+import java.util.Arrays;
+
+/** Who you are, as far as gear goes: account mode and real skill levels. An immutable snapshot; no game access. */
+public final class PlayerState
+{
+	public final AccountType account;
+	private final byte[] levels;   // Skills.NAMES order; null until the game has sent your stats
+
+	public PlayerState(AccountType account, int[] levels)
+	{
+		this.account = account;
+		if (levels == null)
+		{
+			this.levels = null;
+			return;
+		}
+		this.levels = new byte[Skills.NAMES.length];
+		for (int i = 0; i < this.levels.length && i < levels.length; i++)
+		{
+			this.levels[i] = (byte) Math.max(0, Math.min(levels[i], 127));
+		}
+	}
+
+	/** Levels not known yet (logged out, or stats not sent): nothing is called redundant until they are. */
+	public static PlayerState unknown(AccountType account)
+	{
+		return new PlayerState(account, null);
+	}
+
+	public boolean levelsKnown()
+	{
+		return levels != null;
+	}
+
+	public int level(int skill)
+	{
+		return levels == null ? 0 : levels[skill];
+	}
+
+	/** Whether you meet every skill requirement to wear the item. False while levels are unknown. */
+	public boolean canWear(GearItem item)
+	{
+		if (levels == null)
+		{
+			return false;
+		}
+		for (int i = 0; i < item.reqSkills.length; i++)
+		{
+			if (levels[item.reqSkills[i]] < item.reqLevels[i])
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	@Override
+	public String toString()
+	{
+		return account + " " + (levels == null ? "(levels unknown)" : Arrays.toString(levels));
+	}
+}

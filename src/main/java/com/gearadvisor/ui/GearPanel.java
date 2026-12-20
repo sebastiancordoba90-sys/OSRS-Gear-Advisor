@@ -1,11 +1,9 @@
 package com.gearadvisor.ui;
 
 import com.gearadvisor.data.GearItem;
-import com.gearadvisor.data.OwnedGear;
-import com.gearadvisor.data.Slot;
+import com.gearadvisor.engine.Analysis;
 import java.awt.Font;
 import java.util.List;
-import java.util.Map;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JLabel;
@@ -13,9 +11,13 @@ import javax.swing.JPanel;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.PluginPanel;
 
-/** The side panel. For now it lists the gear you own by slot; tiers, upgrades and sales come in later phases. */
+/**
+ * The side panel: items you could get rid of, then your gear by slot with its progression tier. Phase 4 replaces this
+ * with tabs (gear, upgrades, sell, settings) and a bank overlay.
+ */
 public final class GearPanel extends PluginPanel
 {
+	private static final String GREY = "#9a9a9a";
 	private final JLabel status = new JLabel("Open your bank to scan your gear.");
 	private final JPanel list = new JPanel();
 
@@ -30,27 +32,49 @@ public final class GearPanel extends PluginPanel
 	}
 
 	/** Call on the Swing thread. */
-	public void show(Map<Slot, List<OwnedGear.Entry>> gear, boolean bankSeen, int datasetSize, String generated)
+	public void show(Analysis a, boolean bankSeen, int datasetSize, String generated)
 	{
-		int count = gear.values().stream().mapToInt(List::size).sum();
-		status.setText("<html>" + count + " gear items found" + (bankSeen ? "" : " (open your bank to include it)")
-			+ "<br><font color='#9a9a9a'>Wiki data " + generated + " · " + datasetSize + " items known</font></html>");
+		status.setText("<html>" + a.player.account + " · " + a.gearCount() + " gear items"
+			+ (bankSeen ? "" : " (open your bank to include it)")
+			+ (a.player.levelsKnown() ? "" : "<br>Waiting for your levels before suggesting sales.")
+			+ "<br><font color='" + GREY + "'>Wiki data " + generated + " · " + datasetSize + " items known</font></html>");
 		list.removeAll();
-		gear.forEach((slot, entries) ->
+		if (!a.redundant.isEmpty())
 		{
-			JLabel header = new JLabel(slot.label() + " (" + entries.size() + ")");
-			header.setFont(header.getFont().deriveFont(Font.BOLD));
-			header.setBorder(BorderFactory.createEmptyBorder(6, 0, 2, 0));
-			list.add(header);
-			for (OwnedGear.Entry e : entries)
+			header("Could get rid of (" + a.redundant.size() + ")");
+			for (Analysis.Suggestion s : a.redundant)
 			{
-				JLabel row = new JLabel(e.item.name + (e.quantity > 1 ? "  ×" + e.quantity : ""));
-				row.setToolTipText(tooltip(e.item));
-				list.add(row);
+				row(escape(s.item.name), escape(s.reason()) + ".<br>" + s.disposal.label, null);
+			}
+		}
+		a.gear.forEach((slot, entries) ->
+		{
+			header(slot.label() + " (" + entries.size() + ")");
+			for (Analysis.Owned o : entries)
+			{
+				String name = escape(o.item.name) + (o.quantity > 1 ? "  ×" + o.quantity : "");
+				row(name, o.tier == null ? null : escape(o.tier.toString()), tooltip(o.item));
 			}
 		});
 		list.revalidate();
 		list.repaint();
+	}
+
+	private void header(String text)
+	{
+		JLabel h = new JLabel(text);
+		h.setFont(h.getFont().deriveFont(Font.BOLD));
+		h.setBorder(BorderFactory.createEmptyBorder(8, 0, 2, 0));
+		list.add(h);
+	}
+
+	private void row(String title, String detail, String tooltip)
+	{
+		JLabel r = new JLabel("<html>" + title + (detail == null ? "" : "<br><font color='" + GREY + "'>" + detail
+			+ "</font>") + "</html>");
+		r.setBorder(BorderFactory.createEmptyBorder(1, 0, 3, 0));
+		r.setToolTipText(tooltip);
+		list.add(r);
 	}
 
 	private static String tooltip(GearItem i)
@@ -63,5 +87,10 @@ public final class GearPanel extends PluginPanel
 	private static String join(short[] v)
 	{
 		return v[0] + " / " + v[1] + " / " + v[2] + " / " + v[3] + " / " + v[4];
+	}
+
+	private static String escape(String s)
+	{
+		return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
 	}
 }

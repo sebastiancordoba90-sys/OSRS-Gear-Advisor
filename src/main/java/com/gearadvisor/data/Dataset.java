@@ -61,6 +61,12 @@ public final class Dataset
 		return items.length;
 	}
 
+	/** The i-th item in id order, for indexes built over the whole dataset (0 ≤ i &lt; size()). */
+	public GearItem at(int i)
+	{
+		return items[i];
+	}
+
 	/** The date the pipeline read the Wiki. */
 	public String generated()
 	{

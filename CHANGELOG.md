@@ -16,3 +16,17 @@
     weapons.
   - The pipeline checks itself and refuses to write a dataset that fails.
   - The plugin reads all of it in 62 ms using about 2 MB of heap.
+- Phase 2: the engine.
+  - Reads your account mode (main and every ironman mode; a setting can override it) and your real levels. It
+    forgets both at the login screen.
+  - Gives every item its purposes (combat style, melee attack style, prayer, tank, special attack, tool, outfit) and
+    tags it with its place on a ladder, e.g. "Melee (slash) · Weapon · Mid 19/25". Items no ladder lists get an
+    estimated tier.
+  - Lists items made redundant by better ones you own and can wear, with the reason and how to get rid of them: GE
+    for mains; alch or shop for ironmen; group storage for group ironmen; drop or store for untradeables. Items still
+    needed to build something better are kept.
+  - New curated tags: `charged` (an item that uses charges never retires a charge-free one) and `infernal`. Bronze and
+    iron pickaxes are now on the pickaxe ladder.
+  - The panel shows tiers and a "Could get rid of" list (the full UI comes in Phase 4).
+  - Fixture banks (early, mid, late, skiller) are tested on every account mode. A 1,000-item bank is analysed in
+    16 ms, and the dataset plus the engine use about 2.3 MB.

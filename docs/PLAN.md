@@ -122,9 +122,14 @@ is free, so the non-commercial term holds.
 ### 4.1 What you own and who you are
 
 - **Items:** bank, inventory and worn items, canonicalised (unnoted, placeholders resolved, qty > 0). This is done.
-- **Levels:** real skill levels, from `client.getRealSkillLevel`.
-- **Quests and diaries:** quest states (RuneLite `Quest` API) and achievement diary varbits. These decide what you
-  can wear and which unlocks are available.
+- **Levels:** real skill levels, from `StatChanged` events (the real level, not the boosted one).
+- **Quests and diaries:** quest states (RuneLite `Quest` API) and achievement diary varbits. These decide which
+  unlocks are available, so they are read in Phase 3 with the upgrade paths. Phase 2 does not use them: the dataset's
+  quest list mixes "needed to wear" with "needed to obtain", and an item you already own has usually been obtained.
+- **Built (Phase 2):** levels come from `StatChanged`, the mode from the IRONMAN varbit (1777) with an "Account mode"
+  setting to override it. Everything is forgotten at the login screen, because the next login may be another account.
+  Ultimate ironmen are read from the inventory, worn items and looting bag. Until levels arrive, nothing is called
+  redundant.
 - **Account type** (account-type varbit; config can override it):
 
 | Mode | Cost model | "Sell" becomes | Notes |
@@ -146,6 +151,17 @@ Every item gets one or more **purposes**. A purpose is a slot plus a role:
 - **Special roles:** special-attack weapons, defence-reduction weapons, teleport jewellery, set pieces. Each is its
   own group, so a dragon dagger is never "beaten" by a whip.
 
+As built (`engine/Roles.java`, one place for every rule):
+
+- **Combat style** is the style the item's own stats help most: the same score that put it on the pipeline's
+  ladders. Staves are always magic and bows, crossbows and thrown weapons always ranged, whatever their melee stats.
+- **Melee weapons** get one purpose per attack style where their bonus is at least 80% of their best one. A dragon
+  longsword (stab 58, slash 69) does both jobs; a rune scimitar only slashes.
+- **Prayer** applies to armour with any prayer bonus. **Tank** applies to armour with a total defence of 30 or more.
+- **Tools** have only their skill purpose. A pickaxe's melee stats never make it compete with weapons.
+- **Armour with no offensive stats** (rune platebody) is tank only. Its tier tag still comes from whichever ladder
+  for its slot lists it.
+
 ### 4.3 Ladders and tier tags
 
 For each purpose, the engine builds a ranked ladder:
@@ -156,6 +172,10 @@ For each purpose, the engine builds a ranked ladder:
 
 Every owned item gets a tag such as **"Melee · Body · Mid 4/9"** or **"Mining · Pickaxe · 5/8"**. The tag shows in
 the panel and as a small badge on the item in the bank.
+
+As built (Phase 2): the rank counts the rungs of the same tier ("Mid 4/9" = 4th of 9 mid-tier entries); tool ladders
+have no tiers ("Mining · Tool · 8/16"). An item the ladders don't list is placed by its style score against the
+rungs and shown as an estimate ("~Mid"). The bank badge comes with the Phase 4 overlay.
 
 ### 4.4 Redundancy: "get rid of the lesser of the two"
 
@@ -178,6 +198,35 @@ How to get rid of it depends on the account:
 
 Each suggestion shows the reason ("Rune scimitar is beaten by Abyssal whip on every melee stat") and has a "keep"
 button that hides it for good (stored in RuneLite config).
+
+As built (Phase 2):
+
+- **Several items can cover one.** Each of A's purposes may be covered by a different item. Example: a whip covers
+  a dragon longsword's slash and a Zamorakian spear its stab. At least one of them must be strictly better somewhere.
+- **"At least as good" per role:**
+  - melee weapons: attack bonus for the style, plus strength;
+  - melee armour: all three melee attacks, plus strength;
+  - ranged: ranged attack and ranged strength;
+  - magic: magic attack and magic damage;
+  - prayer: prayer bonus;
+  - tank: total defence;
+  - tools: place on the tool ladder.
+- **Weapons:**
+  - A two-handed weapon never replaces a one-handed one.
+  - A slower weapon never counts as better until the Phase 3 DPS model can say so.
+  - Ranged and magic weapons are compared only within their category (bow, crossbow, thrown, staff, powered staff).
+  - A replacement staff must save the same runes: elemental staves are matched by name, and combination staves count
+    as both elements.
+- **Curated tags:**
+  - The better item must carry every tag A has: a void piece is replaced only by another void piece.
+  - An item tagged `charged` (crystal tools and armour, tridents, blowpipes, Serpentine helm, …) never retires a
+    charge-free item.
+  - The infernal tools carry their own tag, so the crystal pickaxe doesn't retire them.
+- **Kept for building:** A is kept when something made from it, that you don't own, would beat everything that beats
+  A. Example: a dragon pickaxe is kept, with the reason "Used to make Crystal pickaxe", while you have an infernal
+  pickaxe but no crystal one.
+- **Not yet:** STASH and clue-step keeps (no data source yet). Pure and defence-capped builds are covered only in part:
+  an item you can't wear never beats anything.
 
 ### 4.5 Upgrade paths and cost
 
@@ -262,10 +311,10 @@ note.
 
 | Budget | Target | Today |
 |---|---|---|
-| Plugin jar | < 1 MB | 190 KB |
-| Dataset heap once loaded | < 8 MB (test fails above it) | ~2 MB with every Phase 1 field |
-| Dataset load | < 1 s (test fails above it) | 62 ms |
-| Analysis of a full bank (~1,000 items) | < 50 ms, off the client thread | phase 2 test |
+| Plugin jar | < 1 MB | 220 KB |
+| Dataset and engine heap once loaded | < 8 MB (test fails above it) | ~2.3 MB |
+| Dataset load | < 1 s (test fails above it) | 63 ms, plus 9 ms to build the engine indexes |
+| Analysis of a full bank (~1,000 items) | < 50 ms, off the client thread (test fails above it) | 16 ms |
 | Work when nothing changes | **none**: no polling, no timers | ✅ |
 | Network by default | none | ✅ |
 | Disk writes | RuneLite config only (keep-list, settings) | ✅ |
@@ -292,8 +341,9 @@ OSRS Gear Advisor/                 (repo root = the plugin, as the Plugin Hub ex
 ├─ README.md, CLAUDE.md, CHANGELOG.md, docs/PLAN.md
 ├─ src/main/java/com/gearadvisor/
 │  ├─ GearAdvisorPlugin.java       events → debounce → analyse → panel
-│  ├─ data/                        Dataset, GearItem, Slot, OwnedGear
-│  ├─ engine/                      (phase 2+) account, purposes, ladders, redundancy, paths, dps, value
+│  ├─ data/                        Dataset, GearItem, Source, Ladder, Skills, Slot, OwnedGear
+│  ├─ engine/                      Engine, Roles (purposes + comparisons), PlayerState, AccountType, TierTag,
+│  │                               Disposal, Analysis; (phase 3) paths, dps, value
 │  ├─ prices/                      (phase 3)
 │  └─ ui/                          GearPanel, Icons, (phase 4) overlay
 ├─ src/main/resources/com/gearadvisor/dataset.json   pipeline output, one item per line
@@ -312,7 +362,7 @@ OSRS Gear Advisor/                 (repo root = the plugin, as the Plugin Hub ex
 |---|---|---|
 | **0** ✅ | Repo in Plugin Hub layout, both builds, Wiki client, dataset v1 (stats + item flags), plugin that recognises your gear by slot | `gradlew build` green, panel lists your bank gear |
 | **1** ✅ | Full dataset v2: requirements, quests, acquisition sources, progression tiers and ladders, curated effects, outfits and tool ladders. A coverage report and self-checks | Every curated row cites a Wiki page and matches real items; spot checks of requirements and ladders correct |
-| **2** | Engine: account type, player state, purpose groups, ladders, tier tags, redundancy rules | Fixture banks (early, mid, late, skiller; main and each ironman mode) give the expected tags and suggestions |
+| **2** ✅ | Engine: account type, player state, purpose groups, ladders, tier tags, redundancy rules | Fixture banks (early, mid, late, skiller; main and each ironman mode) give the expected tags and suggestions |
 | **3** | Prices, upgrade paths with cost (gp and effort), DPS model, skilling gains, bang-for-buck ranking | DPS matches the Wiki DPS calculator within 1% on 20 reference setups |
 | **4** | UI: four tabs, bank overlay, keep-list, config with the network warning | Usable end to end in the dev client, on a main and an ironman |
 | **5** | Release: icon, README screenshots, Hub rules self-review, repo made public, PR to runelite/plugin-hub | The PR is merged |
