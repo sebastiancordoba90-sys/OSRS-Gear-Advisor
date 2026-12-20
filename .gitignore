@@ -1,0 +1,11 @@
+# Build output and caches (the plugin jar, Wiki response cache, Gradle/Kotlin state)
+build/
+.gradle/
+.kotlin/
+*.log
+*.tmp
+
+# Editors
+.idea/
+*.iml
+.vscode/
