@@ -64,10 +64,12 @@ final class Upgrades
 	private final Map<String, Double> monsterDps = new HashMap<>();
 	private final Set<Integer> alreadyRedundant;   // already suggested for disposal: not counted again
 	private final Set<String> keep;                // you chose to keep these: an upgrade never sells them
+	private final Limits limits;
 
 	Upgrades(Engine en, PlayerState player, Prices prices, Set<Integer> ownedIds, Map<String, List<Owned>> bySlot,
-		Set<Integer> alreadyRedundant, Set<String> keep)
+		Set<Integer> alreadyRedundant, Set<String> keep, Limits limits)
 	{
+		this.limits = limits;
 		this.en = en;
 		this.alreadyRedundant = alreadyRedundant;
 		this.keep = keep;
@@ -380,6 +382,7 @@ final class Upgrades
 	private Upgrade cost(String group, GearItem g, double gain, String gainLabel)
 	{
 		List<Step> steps = new ArrayList<>();
+		questsFirst(g, steps);
 		int qty = stackSize(g);
 		Path get = iron ? fastest(g, 0, qty) : cheapest(g, qty);
 		if (get == null)
@@ -416,6 +419,25 @@ final class Upgrades
 		}
 		return new Upgrade(group, g, gain, gainLabel, steps, iron && get.gp == 0 ? Long.MIN_VALUE : net,
 			iron ? get.hours : (get.hours > 0 ? get.hours : Double.NaN), score);
+	}
+
+	/**
+	 * Quests tied to the item that you haven't finished, as the path's first steps. The Wiki's list mixes quests needed
+	 * to wear an item with ones needed to get it, so these read as a hint. None while your quests aren't known.
+	 */
+	private void questsFirst(GearItem g, List<Step> steps)
+	{
+		if (player.questsDone == null)
+		{
+			return;
+		}
+		for (String q : g.quests)
+		{
+			if (!player.questsDone.contains(q))
+			{
+				steps.add(new Step(Kind.QUEST, q + " (not done; may be needed)", 0, 0));
+			}
+		}
 	}
 
 	/**
@@ -643,7 +665,8 @@ final class Upgrades
 			long net = sell - Prices.tax(sell);
 			if (net > 0 && net >= r.alch)
 			{
-				return new Step(Kind.SELL, name + " (GE, after tax)", net * qty, 0);
+				return new Step(Kind.SELL, name + " (GE, after tax" + (prices.slowToSell(r.id, qty) ? ", slow to sell" : "")
+					+ ")", net * qty, 0);
 			}
 		}
 		if (r.alch > 0)
@@ -707,13 +730,17 @@ final class Upgrades
 	 * Ranked upgrades first (best score), then a couple with no known cost (biggest gain). Items that do exactly the same
 	 * (same slot, same gain: a trimmed amulet and the plain one) appear once, the best-scored.
 	 */
-	private static List<Upgrade> rank(List<Upgrade> all)
+	private List<Upgrade> rank(List<Upgrade> all)
 	{
 		List<Upgrade> ranked = new ArrayList<>(), unknown = new ArrayList<>();
 		all.sort(Comparator.comparingDouble((Upgrade u) -> -u.score));
 		Set<String> seen = new HashSet<>();
 		for (Upgrade u : all)
 		{
+			if (u.score >= 0 && !limits.allows(u))
+			{
+				continue;   // over your budget or time limit
+			}
 			if (seen.add(u.target.slot + "|" + Math.round(u.gain * 1e6)))
 			{
 				(u.score >= 0 ? ranked : unknown).add(u);

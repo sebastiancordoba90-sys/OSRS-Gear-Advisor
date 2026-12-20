@@ -40,7 +40,10 @@ Inspiration: `../OSRS Market Helper` (Titan); this project shares no code with i
 | Ladders: guides, recommended equipment, Bradley–Terry, style/slot fit | `Progression.kt` |
 | Curated tables (effects, outfits, tools, metal tiers) | `pipeline/curated/*.json`, loaded and validated in `Curated.kt` |
 | Item, stat and varbit events, debounce, analysis trigger, price and prayer-unlock snapshot (client thread, ≤ every 15 min) | `src/main/java/com/gearadvisor/GearAdvisorPlugin.java` |
-| Settings (account mode override) | `GearAdvisorConfig.java` |
+| Settings (account mode, budget, time limit, keep-list, bank marks, live prices + warning) | `GearAdvisorConfig.java` |
+| Live price mode (prices.runescape.wiki, injected OkHttp/Gson, streamed) | `LivePrices.java` |
+| Bank overlay | `ui/GearOverlay.java`, marks per analysis in `ui/BankMarks.java` |
+| Budget and time limits | `engine/Limits.java` |
 | Owned gear grouping | `data/OwnedGear.java` |
 | Purposes and "at least as good" rules (one place) | `engine/Roles.java` |
 | Redundancy, kept-for-building, tier tags, indexes, ids that need a price | `engine/Engine.java` |
@@ -50,8 +53,8 @@ Inspiration: `../OSRS Market Helper` (Titan); this project shares no code with i
 | Reference monsters | `pipeline/curated/monsters.json`, read by `Monsters.kt`; `data/Monster.java` |
 | Account mode, levels, disposal | `engine/AccountType.java`, `PlayerState.java`, `Disposal.java` |
 | Engine fixture banks (every account mode) | `src/test/java/com/gearadvisor/engine/EngineTest.java` |
-| DPS hand-worked cases; upgrade paths with made-up prices | `DpsTest.java`, `UpgradesTest.java` |
-| Side panel | `ui/GearPanel.java` |
+| DPS hand-worked cases; the Wiki calculator's own cases; upgrade paths with made-up prices | `DpsTest.java`, `CalculatorCasesTest.java`, `UpgradesTest.java` |
+| Side panel (tabs: Upgrades, Sell, Unlocks, Gear) | `ui/GearPanel.java` |
 | The bundled dataset | `src/main/resources/com/gearadvisor/dataset.json` (written by the pipeline; never edit by hand) |
 | Hub manifest | `runelite-plugin.properties` |
 

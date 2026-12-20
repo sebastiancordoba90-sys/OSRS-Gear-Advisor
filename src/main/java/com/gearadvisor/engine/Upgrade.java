@@ -16,7 +16,8 @@ public final class Upgrade
 {
 	public enum Kind
 	{
-		SELL("Sell"), ALCH("Alch"), DROP("Drop"), BUY("Buy"), SHOP("Shop"), MAKE("Make"), KILL("Kill"), NEED("Need");
+		SELL("Sell"), ALCH("Alch"), DROP("Drop"), BUY("Buy"), SHOP("Shop"), MAKE("Make"), KILL("Kill"), NEED("Need"),
+		QUEST("Quest");
 
 		public final String label;
 

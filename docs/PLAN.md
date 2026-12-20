@@ -124,10 +124,12 @@ is free, so the non-commercial term holds.
 - **Items:** bank, inventory and worn items, canonicalised (unnoted, placeholders resolved, qty > 0). This is done.
 - **Levels:** real skill levels, from `StatChanged` events (the real level, not the boosted one).
 - **Quests and diaries:** quest states (RuneLite `Quest` API) and achievement diary varbits. These decide which
-  unlocks are available. **Still not read (moved to Phase 4):** the dataset's quest list mixes "needed to wear" with
-  "needed to obtain", so an upgrade path can't yet say "complete X first". Paths show the source instead.
-- **Prayer unlocks (Phase 3):** Rigour, Augury, Deadeye and Mystic Vigour from their unlock varbits; Piety from the
-  Knight Waves state varbit (3909) at 8 or more. That threshold is an **assumption**, still to be checked in game.
+  unlocks are available. **Built (Phase 4):** quest states are read with RuneLite's `Quest` API (client thread, with
+  the prices). Quests an upgrade's item lists that you haven't finished come first in its path, worded as a hint
+  ("Dragon Slayer II (not done; may be needed)"), because the Wiki's list mixes "needed to wear" with "needed to
+  obtain". Quests the client can't map by name never show as a hint. Achievement diaries are not read.
+- **Prayer unlocks (Phase 3):** Rigour, Augury, Deadeye and Mystic Vigour from their unlock varbits; Piety and Chivalry
+  from the Knight Waves state varbit (3909) above 7, the same check the game's own client script 10172 makes.
 - **Built (Phase 2):** levels come from `StatChanged`, the mode from the IRONMAN varbit (1777) with an "Account mode"
   setting to override it. Everything is forgotten at the login screen, because the next login may be another account.
   Ultimate ironmen are read from the inventory, worn items and looting bag. Until levels arrive, nothing is called
@@ -266,6 +268,8 @@ Gain: +6.3% magic DPS
 
 - **Score:** mains: gain per million gp net (free or profitable upgrades first, by gain, profit breaking ties);
   ironmen: gain per hour (+0.05 h so a free shop item doesn't divide by zero).
+- **Your limits:** a coin budget (mains, on the net cost) or a time limit (ironmen, on expected hours) leaves out
+  upgrades over it before ranking. Upgrades with no known cost still show, under Unlocks.
 - **Per group:** the 5 best-scored, then the 2 biggest gains with no known cost. Items that do exactly the same (same
   slot, same gain: a trimmed amulet and the plain one) appear once.
 - **Combat gain:** the DPS model below, averaged over the 6 reference monsters, with your real levels, the best potion
@@ -281,13 +285,17 @@ weapon (bows fire arrows up to their tier, crossbows bolts, ballistae javelins).
 spell by level and the built-in spells of powered staves (tridents, Sanguinesti, Tumeken's shadow, sceptres, warped
 sceptre, bone staff, crystal staff); magic damage %; void (melee, ranged, magic; elite ranged).
 
-**Validation, honestly:** the plan asked for "within 1% of the Wiki calculator on 20 setups". The calculator can't be
-run offline, so the formulas were ported from its source and checked against hand-worked cases (whip vs Hill Giant:
-max hit 29, attack roll 18,834, defence roll 2,240, DPS 5.682; Piety, powered staves, autocast tiers, ammo, void, hit
-chance with negative rolls). A side-by-side check of 20 setups in the live calculator is still to do, in Phase 4.
+**Validation:** `CalculatorCasesTest` copies 22 cases from the Wiki DPS calculator's own test suite
+(weirdgloop/osrs-dps-calc `src/tests/calc`): the basic accuracy and max-hit rolls (whip, Bow of Faerdhinen, Trident at
+levels 1 and 99), the prayer-level cases, and the in-game-verified generated cases this model covers (Osmumten's fang,
+Tumeken's shadow and bone staff, in max gear and in void). All 22 match exactly. `DpsTest` adds hand-worked cases
+(whip vs Hill Giant: max hit 29, attack roll 18,834, defence roll 2,240, DPS 5.682; autocast tiers, ammo, bow tiers,
+void per helm, negative rolls). Matching these led to modelling Osmumten's fang (hits 15–85% of the max, two accuracy
+rolls) and elite void's +5% magic damage.
 **Not modelled:** special attacks, set effects other than void (Inquisitor, obsidian, crystal, Barrows), slayer
 helm and salve amulet, monster-specific weapons (dragon hunter, demonbane, keris), enchanted bolt effects, multi-hit
-weapons (scythe, dual macuahuitl), and Tumeken's shadow's raid bonus. These show their stats only.
+weapons (scythe, dual macuahuitl), chaos gauntlets and tomes, and Tumeken's shadow's raid bonus. These show their
+stats only, and the calculator cases that rely on them are not copied.
 
 ---
 
@@ -301,20 +309,31 @@ them only to compare alch value with shop value.
 | Default | RuneLite `ItemManager` prices (Wiki-based, already in memory) | Zero extra |
 | Precise (config, off by default, warning text) | `prices.runescape.wiki/api/v1/osrs/latest` (instant-buy high, instant-sell low) + `/24h` volume. Uses the **injected OkHttp client**. Streamed parse that keeps only dataset ids | One request only while the panel is open, at most every 5 min. ~50 KB heap. The warning says it sends nothing but a plain request for public prices |
 
-Buy steps use the high price and sell steps use the low price. Items with too little 24 h volume get a "slow to sell"
-note.
+Buy steps use the high price and sell steps use the low price. A sale is marked "slow to sell" when fewer than 20
+trade a day, or fewer than you'd sell. **Built (Phase 4)** as described: `LivePrices.java` (two async requests with the
+injected OkHttp client, streamed with the injected Gson, only dataset ids kept; a failure waits 5 minutes). The live
+prices are laid over RuneLite's, so an item the feed doesn't price keeps RuneLite's.
 
 ---
 
 ## 6. UI
 
+**Built (Phase 4).**
+
 - **Side panel** with four tabs:
-  - **Gear:** what you own, by style and slot, with tier tags.
-  - **Upgrades:** ranked paths per style and skill, with a budget or time filter.
-  - **Sell:** redundant items and what to do with them; called "Clear out" for ironmen.
-  - **Unlocks:** untradeable upgrades and what they need.
-- **Bank overlay** (`WidgetItemOverlay`, drawn only while the bank is open): a small tier badge in one corner and a
-  marker on items suggested for removal. Both can be switched off in config.
+  - **Upgrades:** your best setup and DPS per style, then ranked paths per style and skill, within your budget or
+    time limit.
+  - **Sell:** redundant items and what to do with them, each with a **Keep** button; items kept for a reason; your
+    keep-list with **Remove**. Called "Clear out" for ironmen.
+  - **Unlocks:** upgrades with no coin or time cost to rank (point shops, minigames, untradeable recipes) and what they
+    need.
+  - **Gear:** what you own, by slot, with tier tags.
+- **Bank overlay** (`GearOverlay`, a `WidgetItemOverlay` drawn only while the bank is open): a tier letter top-right
+  (E early, M mid, L late, X end) and a red bottom-left corner on items you could get rid of (stack sizes sit
+  top-left). Both can be switched off. The marks are one immutable sorted array per analysis (`BankMarks`), so a frame
+  only does lookups.
+- **Settings:** account mode; budget (main); time limit (ironman); keep-list (also edited by the panel buttons); bank
+  marks; live prices, with RuneLite's warning dialog naming the third-party site.
 - **Plain wording:** no formulas in lists. The numbers behind a ranking sit in an expandable "Details" block.
 - **Hub listing:** an `icon.png` at the repo root (at most 48×72 px) and a README with screenshots.
 
@@ -329,7 +348,7 @@ note.
 | Dataset load | < 1 s (test fails above it) | 63 ms, plus 9 ms to build the engine indexes |
 | Analysis of a full bank (~1,000 items) | < 50 ms, off the client thread (test fails above it) | ~22 ms main, ~15 ms ironman, with upgrades (median of 9 warm runs) |
 | Work when nothing changes | **none**: no polling, no timers | ✅ |
-| Network by default | none: prices are RuneLite's own, read on the client thread at most every 15 min | ✅ |
+| Network by default | none: prices are RuneLite's own, read on the client thread at most every 15 min. The optional live mode: 2 requests at most every 5 min, only while the panel is open | ✅ |
 | Disk writes | RuneLite config only (keep-list, settings) | ✅ |
 
 How it stays small:
@@ -357,7 +376,8 @@ OSRS Gear Advisor/                 (repo root = the plugin, as the Plugin Hub ex
 │  ├─ data/                        Dataset, GearItem, Source, Ladder, Skills, Slot, OwnedGear
 │  ├─ engine/                      Engine, Roles (purposes + comparisons), PlayerState, AccountType, TierTag,
 │  │                               Disposal, Analysis; Combat, Dps, Loadouts (DPS model), Prices, Upgrades, Upgrade
-│  └─ ui/                          GearPanel, Icons, (phase 4) overlay
+│  ├─ LivePrices.java              the optional live price mode (injected OkHttp + Gson)
+│  └─ ui/                          GearPanel (tabs), GearOverlay + BankMarks (bank marks), Icons
 ├─ src/main/resources/com/gearadvisor/dataset.json   pipeline output, one item per line
 ├─ src/test/java/com/gearadvisor/  unit tests + GearAdvisorLauncher (dev client)
 └─ pipeline/                       separate Kotlin build, never part of the plugin
@@ -376,8 +396,8 @@ OSRS Gear Advisor/                 (repo root = the plugin, as the Plugin Hub ex
 | **1** ✅ | Full dataset v2: requirements, quests, acquisition sources, progression tiers and ladders, curated effects, outfits and tool ladders. A coverage report and self-checks | Every curated row cites a Wiki page and matches real items; spot checks of requirements and ladders correct |
 | **2** ✅ | Engine: account type, player state, purpose groups, ladders, tier tags, redundancy rules | Fixture banks (early, mid, late, skiller; main and each ironman mode) give the expected tags and suggestions |
 | **3** ✅ | Prices, upgrade paths with cost (gp and effort), DPS model, skilling gains, bang-for-buck ranking | DPS matches the Wiki DPS calculator within 1% on 20 reference setups. **Partly met:** formulas ported from the calculator's source and checked on hand-worked cases; the 20-setup side-by-side moves to Phase 4 (section 4.6) |
-| **4** | UI: four tabs, bank overlay, keep-list, config with the network warning; quest-aware paths; the 20-setup DPS check | Usable end to end in the dev client, on a main and an ironman |
-| **5** | Release: icon, README screenshots, Hub rules self-review, repo made public, PR to runelite/plugin-hub | The PR is merged |
+| **4** ✅ | UI: four tabs, bank overlay, keep-list, config with the network warning; quest-aware paths; the 20-setup DPS check | Usable end to end in the dev client, on a main and an ironman. **Built and unit-tested; the in-client check needs a logged-in account, so it is the first item of Phase 5** |
+| **5** | Release: in-client check on a main and an ironman, icon, README screenshots, Hub rules self-review, repo made public, PR to runelite/plugin-hub | The PR is merged |
 | **6** | After release: data refresh routine (pipeline run, diff summary, Hub update PR), performance pass against section 7 | Budgets green; a refresh is one command and one PR |
 
 ---

@@ -12,9 +12,10 @@ import java.util.Map;
  * (weirdgloop/osrs-dps-calc): effective levels with truncated prayer factors, max hit trunc((eff*(bonus+64)+320)/640),
  * attack and defence rolls, and the calculator's hit chance. Expected damage per attack is accuracy × max hit ÷ 2.
  * <p>
- * Modelled: stances (best per monster), void sets, ranged ammo compatibility, ranged defence types, standard spells by
- * magic level for autocasting staves, built-in spells of common powered staves (Tumeken's shadow multiplies magic
- * bonuses by 3), the Sanguinesti staff's +8 hits. Not modelled: special attacks, slayer helm and salve (task or
+ * Modelled: stances (best per monster), void sets (elite void adds 5% magic damage), ranged ammo compatibility, ranged
+ * defence types, standard spells by magic level for autocasting staves, built-in spells of common powered staves
+ * (Tumeken's shadow multiplies magic bonuses by 3), the Sanguinesti staff's +8 hits, Osmumten's fang (stab: hits
+ * between 15% and 85% of the max, accuracy rolled twice). Not modelled: special attacks, slayer helm and salve (task or
  * undead only), demonbane, dragonbane and other target bonuses, set effects other than void, the twisted bow's
  * scaling, blowpipe darts, and powered staves not listed in {@link #builtIn}.
  */
@@ -32,7 +33,8 @@ final class Dps
 		}
 	}
 
-	static final int ACCURATE = 0, AGGRESSIVE = 1, CONTROLLED = 2;
+	static final int ACCURATE = 0, AGGRESSIVE = 1, CONTROLLED = 2, RAPID = 3;
+	static final int BEST = -1;   // stance: whichever gives the most DPS
 	private static final int[][] DEFAULT_MELEE = {};
 	/** Offensive stances per melee weapon category: {attack type, stance}. Defensive stances never win and are left out. */
 	private static final Map<String, int[][]> MELEE_STANCES = new HashMap<>();
@@ -147,25 +149,48 @@ final class Dps
 
 	static Hit vs(Style style, GearItem[] set, Combat c, Monster m)
 	{
-		return best(style, new Totals(set, style), voidSet(set, style), c, m);
+		return vs(style, set, c, m, BEST);
+	}
+
+	/** One stance only (ACCURATE, AGGRESSIVE, CONTROLLED for melee; ACCURATE or RAPID for ranged), as a test names it. */
+	static Hit vs(Style style, GearItem[] set, Combat c, Monster m, int stance)
+	{
+		return best(style, new Totals(set, style), voidSet(set, style), c, m, stance);
 	}
 
 	private static Hit best(Style style, Totals t, boolean[] voids, Combat c, Monster m)
 	{
+		return best(style, t, voids, c, m, BEST);
+	}
+
+	private static Hit best(Style style, Totals t, boolean[] voids, Combat c, Monster m, int stance)
+	{
 		switch (style)
 		{
 			case MELEE:
-				return melee(t, voids[0], c, m);
+				return melee(t, voids[0], c, m, stance);
 			case RANGED:
-				return ranged(t, voids[0], voids[1], c, m);
+				return ranged(t, voids[0], voids[1], c, m, stance);
 			default:
-				return magic(t, voids[0], c, m);
+				return magic(t, voids[0], voids[1], c, m);
 		}
+	}
+
+	/** Strength level after prayer, before +8 and the stance: Burst of Strength adds 1 at level 20 or less. */
+	static int meleeStrengthLevel(Combat c)
+	{
+		return c.burst ? (c.strength <= 20 ? c.strength + 1 : c.strength * 105 / 100) : c.strength * c.meleeStr / 100;
+	}
+
+	/** Ranged strength level after prayer, before +8 and the stance: Sharp Eye adds 1 at level 20 or less. */
+	static int rangedStrengthLevel(Combat c)
+	{
+		return c.sharpEye ? (c.ranged <= 20 ? c.ranged + 1 : c.ranged * 105 / 100) : c.ranged * c.rangedStr / 100;
 	}
 
 	// ---- melee -----------------------------------------------------------------------------------------------------
 
-	private static Hit melee(Totals t, boolean voidMelee, Combat c, Monster m)
+	private static Hit melee(Totals t, boolean voidMelee, Combat c, Monster m, int stance)
 	{
 		GearItem w = t.weapon;
 		int speed = w == null ? 4 : Math.max(1, w.speed);
@@ -175,12 +200,16 @@ final class Dps
 			int type = bestType(t);
 			stances = new int[][]{{type, ACCURATE}, {type, AGGRESSIVE}};
 		}
+		boolean fang = w != null && w.name.startsWith("Osmumten's fang");
 		Hit best = Hit.NONE;
 		for (int[] s : stances)
 		{
+			if (stance != BEST && s[1] != stance)
+			{
+				continue;
+			}
 			int a = c.attack * c.meleeAcc / 100 + 8 + (s[1] == ACCURATE ? 3 : s[1] == CONTROLLED ? 1 : 0);
-			int st = c.burst ? (c.strength <= 20 ? c.strength + 1 : c.strength * 105 / 100) : c.strength * c.meleeStr / 100;
-			st += 8 + (s[1] == AGGRESSIVE ? 3 : s[1] == CONTROLLED ? 1 : 0);
+			int st = meleeStrengthLevel(c) + 8 + (s[1] == AGGRESSIVE ? 3 : s[1] == CONTROLLED ? 1 : 0);
 			if (voidMelee)
 			{
 				a = a * 11 / 10;
@@ -189,13 +218,36 @@ final class Dps
 			long atkRoll = (long) a * (t.atk[s[0]] + 64);
 			long defRoll = (long) (m.defenceLevel + 9) * (m.def[s[0]] + 64);
 			int max = (st * (t.str + 64) + 320) / 640;
-			Hit h = new Hit(max, speed, atkRoll, defRoll, accuracy(atkRoll, defRoll), 0);
+			Hit h;
+			if (fang && s[0] == GearItem.STAB)
+			{   // hits land between 15% and 85% of the max (uniform), and accuracy is rolled twice (outside ToA)
+				int min = max * 3 / 20;
+				h = new Hit(max - min, speed, atkRoll, defRoll, fangAccuracy(atkRoll, defRoll), min / 2.0);
+			}
+			else
+			{
+				h = new Hit(max, speed, atkRoll, defRoll, accuracy(atkRoll, defRoll), 0);
+			}
 			if (h.dps > best.dps)
 			{
 				best = h;
 			}
 		}
 		return best;
+	}
+
+	/** Osmumten's fang's hit chance: the better of two accuracy rolls (BaseCalc.getFangAccuracyRoll). */
+	static double fangAccuracy(long atk, long def)
+	{
+		if (atk < 0 || def < 0)
+		{
+			return accuracy(atk, def);
+		}
+		if (atk > def)
+		{
+			return 1 - (def + 2.0) * (2.0 * def + 3) / (6.0 * (atk + 1) * (atk + 1));
+		}
+		return atk * (4.0 * atk + 5) / (6.0 * (atk + 1) * (def + 1));
 	}
 
 	private static int bestType(Totals t)
@@ -213,7 +265,7 @@ final class Dps
 
 	// ---- ranged ----------------------------------------------------------------------------------------------------
 
-	private static Hit ranged(Totals t, boolean voidRanged, boolean elite, Combat c, Monster m)
+	private static Hit ranged(Totals t, boolean voidRanged, boolean elite, Combat c, Monster m, int stance)
 	{
 		GearItem w = t.weapon;
 		if (w == null || !Roles.isRangedWeapon(w))
@@ -226,9 +278,12 @@ final class Dps
 		Hit best = Hit.NONE;
 		for (boolean accurate : new boolean[]{true, false})   // accurate, then rapid (one tick faster)
 		{
+			if (stance != BEST && accurate != (stance == ACCURATE))
+			{
+				continue;
+			}
 			int a = c.ranged * c.rangedAcc / 100 + 8 + (accurate ? 3 : 0);
-			int st = c.sharpEye ? (c.ranged <= 20 ? c.ranged + 1 : c.ranged * 105 / 100) : c.ranged * c.rangedStr / 100;
-			st += 8 + (accurate ? 3 : 0);
+			int st = rangedStrengthLevel(c) + 8 + (accurate ? 3 : 0);
 			if (voidRanged)
 			{
 				a = a * 11 / 10;
@@ -304,7 +359,7 @@ final class Dps
 
 	// ---- magic -----------------------------------------------------------------------------------------------------
 
-	private static Hit magic(Totals t, boolean voidMagic, Combat c, Monster m)
+	private static Hit magic(Totals t, boolean voidMagic, boolean elite, Combat c, Monster m)
 	{
 		GearItem w = t.weapon;
 		if (w == null)
@@ -350,6 +405,10 @@ final class Dps
 		if (voidMagic)
 		{
 			a = a * 29 / 20;
+			if (elite)
+			{
+				dmg += 50;   // elite void: +5% magic damage, after Tumeken's shadow triples the rest
+			}
 		}
 		long atkRoll = (long) a * (matk + 64);
 		long defRoll = (long) (m.magicLevel + 9) * (m.def[Monster.MAGIC] + 64);

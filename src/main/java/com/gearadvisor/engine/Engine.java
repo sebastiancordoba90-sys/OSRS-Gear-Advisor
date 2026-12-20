@@ -88,6 +88,17 @@ public final class Engine
 		return ds;
 	}
 
+	/** Every quest the dataset ties to an item, as the Wiki names it. */
+	public Set<String> questNames()
+	{
+		Set<String> out = new HashSet<>();
+		for (int i = 0; i < ds.size(); i++)
+		{
+			Collections.addAll(out, ds.at(i).quests);
+		}
+		return out;
+	}
+
 	/** Item ids an upgrade cost may need a GE price for: tradeable gear and recipe materials. Sorted, no repeats. */
 	public int[] pricedIds()
 	{
@@ -138,6 +149,12 @@ public final class Engine
 	 * @param prices GE prices for upgrade costs (mains)
 	 */
 	public Analysis analyse(PlayerState player, int[] ids, int[] qty, Set<String> keep, Prices prices)
+	{
+		return analyse(player, ids, qty, keep, prices, Limits.NONE);
+	}
+
+	/** As above, with your budget or time limit applied to the upgrade ranking. */
+	public Analysis analyse(PlayerState player, int[] ids, int[] qty, Set<String> keep, Prices prices, Limits limits)
 	{
 		Map<Slot, List<OwnedGear.Entry>> entries = OwnedGear.summarize(ds, ids, qty);
 		Map<Slot, List<Owned>> gear = new EnumMap<>(Slot.class);
@@ -193,7 +210,7 @@ public final class Engine
 			{
 				redundantIds.add(s.item.id);
 			}
-			Upgrades u = new Upgrades(this, player, prices, ownedIds, bySlot, redundantIds, keep);
+			Upgrades u = new Upgrades(this, player, prices, ownedIds, bySlot, redundantIds, keep, limits);
 			setups = Collections.unmodifiableList(u.setups());
 			upgrades = Collections.unmodifiableMap(u.run());
 		}

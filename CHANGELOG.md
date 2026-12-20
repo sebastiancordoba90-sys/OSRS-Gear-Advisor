@@ -48,3 +48,15 @@
     Piety one is an assumption still to check in game).
   - A 1,000-item bank with upgrades is analysed in about 22 ms (main) and 15 ms (ironman).
   - DPS is checked against hand-worked cases, not yet side by side with the live calculator on 20 setups.
+- Phase 4: the interface.
+  - Side panel in four tabs: Upgrades (best setups, then ranked upgrade paths), Sell / Clear out (with Keep buttons
+    and your keep-list), Unlocks (point-shop, minigame and untradeable upgrades and what they need), Gear (tiers).
+  - Bank marks while the bank is open: tier letters (E, M, L, X) and a red corner on gear you could get rid of; each
+    can be switched off.
+  - Settings: a budget for mains and a time limit for ironmen, both applied before ranking; a keep-list.
+  - Optional live prices from prices.runescape.wiki (off by default, with a warning when you switch it on): instant
+    buy and sell prices and daily volume, at most every 5 minutes while the panel is open; slow sales are marked.
+  - Quest hints: quests tied to an upgrade that you haven't finished come first in its path.
+  - DPS checked against 22 cases from the Wiki DPS calculator's own test suite, all exact. Added Osmumten's fang
+    (hits 15–85% of the max, accuracy rolled twice) and elite void's +5% magic damage.
+  - Piety detection confirmed against the game's own client script.

@@ -178,6 +178,86 @@ public class UpgradesTest
 	}
 
 	@Test
+	public void aBudgetLeavesOutWhatItCantPayFor()
+	{
+		// every tradeable at 10m, so cheap coin shops rank first (Climbing boots 12, Culinaromancer's gloves 52-520)
+		int[] ids = new int[ds.size()], gp = new int[ds.size()];
+		for (int i = 0; i < ds.size(); i++)
+		{
+			ids[i] = ds.at(i).id;
+			gp[i] = ds.at(i).tradeable ? 10_000_000 : 0;
+		}
+		Prices p = Prices.of(ids, gp, gp);
+		String[] bank = {"Abyssal whip"};
+		Analysis all = engine.analyse(new PlayerState(AccountType.MAIN, levels(75), Combat.PIETY), ids(bank),
+			new int[]{1}, Collections.emptySet(), p, Limits.NONE);
+		Analysis tight = engine.analyse(new PlayerState(AccountType.MAIN, levels(75), Combat.PIETY), ids(bank),
+			new int[]{1}, Collections.emptySet(), p, new Limits(100, 0));
+		long priced = all.upgrades.get("Melee").stream().filter(u -> u.score >= 0 && u.netGp > 100).count();
+		assertTrue("without a budget, upgrades over 100 gp show: " + all.upgrades.get("Melee"), priced > 0);
+		for (Upgrade u : tight.upgrades.get("Melee"))
+		{
+			assertTrue(u + " is over the budget", u.score < 0 || u.netGp <= 100);
+		}
+	}
+
+	@Test
+	public void anIronmansTimeLimitLeavesOutLongGrinds()
+	{
+		String[] bank = {"Abyssal whip", "Mystic fire staff", "Fire cape", "Rune axe"};
+		Analysis a = engine.analyse(new PlayerState(AccountType.IRONMAN, levels(75), Combat.PIETY), ids(bank),
+			new int[]{1, 1, 1, 1}, Collections.emptySet(), Prices.NONE, new Limits(0, 1));
+		for (List<Upgrade> list : a.upgrades.values())
+		{
+			for (Upgrade u : list)
+			{
+				assertTrue(u + " takes over an hour", Double.isNaN(u.hours) || u.hours <= 1);
+			}
+		}
+	}
+
+	@Test
+	public void unfinishedQuestsTiedToTheItemComeFirstAsAHint()
+	{
+		// any upgrade: with no quests done, every quest its item lists shows up front; with all done, none does
+		String[] bank = {"Abyssal whip"};
+		Prices p = prices();
+		Analysis none = engine.analyse(new PlayerState(AccountType.MAIN, levels(75), Combat.PIETY,
+			Collections.emptySet()), ids(bank), new int[]{1}, Collections.emptySet(), p);
+		Analysis all = engine.analyse(new PlayerState(AccountType.MAIN, levels(75), Combat.PIETY, engine.questNames()),
+			ids(bank), new int[]{1}, Collections.emptySet(), p);
+		int hints = 0;
+		for (List<Upgrade> list : none.upgrades.values())
+		{
+			for (Upgrade u : list)
+			{
+				for (int i = 0; i < u.steps.size(); i++)
+				{
+					Step s = u.steps.get(i);
+					if (s.kind == Kind.QUEST)
+					{
+						hints++;
+						assertEquals("quests come first: " + u.steps, Kind.QUEST, u.steps.get(0).kind);
+						String quest = s.what.substring(0, s.what.indexOf(" (not done"));
+						assertTrue(u.target.name + " lists " + quest, Arrays.asList(u.target.quests).contains(quest));
+					}
+				}
+			}
+		}
+		assertTrue("some upgrade should carry a quest hint", hints > 0);
+		for (List<Upgrade> list : all.upgrades.values())
+		{
+			for (Upgrade u : list)
+			{
+				for (Step s : u.steps)
+				{
+					assertFalse("no hint once every quest is done: " + u.steps, s.kind == Kind.QUEST);
+				}
+			}
+		}
+	}
+
+	@Test
 	public void setupsShowTheBestOwnedSetPerStyle()
 	{
 		Analysis a = analyse(AccountType.MAIN, levels(99), Prices.NONE,

@@ -6,14 +6,22 @@ import com.gearadvisor.engine.AccountType;
 import com.gearadvisor.engine.Analysis;
 import com.gearadvisor.engine.Combat;
 import com.gearadvisor.engine.Engine;
+import com.gearadvisor.engine.Limits;
 import com.gearadvisor.engine.PlayerState;
 import com.gearadvisor.engine.Prices;
+import com.gearadvisor.ui.BankMarks;
+import com.gearadvisor.ui.GearOverlay;
 import com.gearadvisor.ui.GearPanel;
 import com.gearadvisor.ui.Icons;
+import com.google.gson.Gson;
 import com.google.inject.Provides;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -23,6 +31,8 @@ import javax.swing.SwingUtilities;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
+import net.runelite.api.Quest;
+import net.runelite.api.QuestState;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.StatChanged;
@@ -38,6 +48,8 @@ import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.NavigationButton;
+import net.runelite.client.ui.overlay.OverlayManager;
+import okhttp3.OkHttpClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -58,7 +70,8 @@ public class GearAdvisorPlugin extends Plugin
 	private static final long DEBOUNCE_MS = 600;
 	private static final int[] WATCHED = {InventoryID.BANK, InventoryID.INV, InventoryID.WORN, InventoryID.LOOTING_BAG};
 	private static final long PRICES_MAX_AGE_MS = 15 * 60_000;
-	/** Assumed: Knight Waves training is complete (Piety and Chivalry unlocked) once its state varbit reaches this. */
+	private static final long LIVE_PRICES_MAX_AGE_MS = 5 * 60_000;
+	/** Knight Waves done, Piety and Chivalry unlocked: the game's own client script 10172 checks state > 7. */
 	private static final int KNIGHT_WAVES_DONE = 8;
 
 	@Inject private Client client;
@@ -67,6 +80,11 @@ public class GearAdvisorPlugin extends Plugin
 	@Inject private ClientToolbar clientToolbar;
 	@Inject private ScheduledExecutorService executor;
 	@Inject private GearAdvisorConfig config;
+	@Inject private ConfigManager configManager;
+	@Inject private OverlayManager overlayManager;
+	@Inject private GearOverlay overlay;
+	@Inject private OkHttpClient okHttpClient;
+	@Inject private Gson gson;
 
 	/** Latest contents per watched container: {canonical ids, quantities}. */
 	private final Map<Integer, int[][]> containers = new ConcurrentHashMap<>();
@@ -82,6 +100,15 @@ public class GearAdvisorPlugin extends Plugin
 	/** Prayer unlocks (Combat.PIETY | RIGOUR | ...), read with the prices. */
 	private volatile int unlocks;
 	private volatile boolean unlocksRead;
+	/** Finished quests, or quests this client can't check (so they never show as a hint); null until read. */
+	private volatile Set<String> questsDone;
+	/** Live Wiki prices (the optional mode), laid over RuneLite's; null when off or not fetched yet. */
+	private volatile Prices livePrices;
+	private volatile long liveAt;
+	private volatile boolean liveQueued;
+	private volatile boolean panelOpen;
+	private volatile BankMarks marks = BankMarks.NONE;
+	private LivePrices live;
 	private ScheduledFuture<?> pending;
 	private GearPanel panel;
 	private NavigationButton nav;
@@ -96,14 +123,26 @@ public class GearAdvisorPlugin extends Plugin
 	protected void startUp()
 	{
 		panel = new GearPanel();
+		panel.setListeners(this::keep, this::unkeep, open ->
+		{
+			panelOpen = open;
+			if (open)
+			{
+				schedule();   // live prices, if on, refresh only while you look
+			}
+		});
 		nav = NavigationButton.builder().tooltip("Gear Advisor").icon(Icons.nav()).priority(7).panel(panel).build();
 		clientToolbar.addNavigation(nav);
+		live = new LivePrices(okHttpClient, gson);
+		overlay.setMarks(() -> marks);
+		overlayManager.add(overlay);
 	}
 
 	@Override
 	protected void shutDown()
 	{
 		clientToolbar.removeNavigation(nav);
+		overlayManager.remove(overlay);
 		synchronized (this)
 		{
 			if (pending != null)
@@ -113,6 +152,10 @@ public class GearAdvisorPlugin extends Plugin
 		}
 		forgetAccount();
 		engine = null;   // let the dataset be collected while the plugin is off
+		prices = Prices.NONE;
+		pricedAt = 0;
+		livePrices = null;
+		liveAt = 0;
 		panel = null;
 	}
 
@@ -188,7 +231,9 @@ public class GearAdvisorPlugin extends Plugin
 		levelsSeen = false;
 		accountVarbit = -1;
 		unlocks = 0;
-		unlocksRead = false;   // prices aren't per account, but unlocks are: read them again at the next login
+		unlocksRead = false;   // prices aren't per account, but unlocks and quests are: read them again at the next login
+		questsDone = null;
+		marks = BankMarks.NONE;
 	}
 
 	private synchronized void schedule()
@@ -225,16 +270,27 @@ public class GearAdvisorPlugin extends Plugin
 				at += c[0].length;
 			}
 			requestSnapshot(en);
+			requestLivePrices(en);
 			AccountType account = accountType();
-			PlayerState player = levelsSeen ? new PlayerState(account, levels.clone(), unlocks)
+			PlayerState player = levelsSeen ? new PlayerState(account, levels.clone(), unlocks, questsDone)
 				: PlayerState.unknown(account);
-			Analysis result = en.analyse(player, ids, qty, Collections.emptySet(), prices);
+			Set<String> keep = keepList();
+			Limits limits = account.ironman() ? new Limits(0, config.maxHours()) : new Limits(config.budget(), 0);
+			Prices live = config.precisePrices() ? livePrices : null;
+			Analysis result = en.analyse(player, ids, qty, keep, prices.withLive(live), limits);
+			marks = BankMarks.of(result);
+			String limitLabel = limits.budgetGp > 0 ? "Budget " + String.format("%,d", limits.budgetGp) + " gp"
+				: limits.maxHours > 0 ? "Up to " + (int) limits.maxHours + " h each" : null;
+			String priceLabel = live != null ? "live Wiki prices, " + Math.max(0, (System.currentTimeMillis() - liveAt)
+				/ 60_000) + " min old" : config.precisePrices() ? "live prices load when the panel is open"
+				: "RuneLite Wiki prices";
 			boolean bankSeen = containers.containsKey(InventoryID.BANK) || !account.hasBank();
 			Dataset ds = en.dataset();
 			GearPanel p = panel;
 			if (p != null)
 			{
-				SwingUtilities.invokeLater(() -> p.show(result, bankSeen, ds.size(), ds.generated()));
+				SwingUtilities.invokeLater(() -> p.show(result, bankSeen, ds.size(), ds.generated(), limitLabel, keep,
+					priceLabel));
 			}
 		}
 		catch (Exception ex)
@@ -270,6 +326,7 @@ public class GearAdvisorPlugin extends Plugin
 				u |= client.getVarbitValue(VarbitID.PRAYER_DEADEYE_UNLOCKED) > 0 ? Combat.DEADEYE : 0;
 				u |= client.getVarbitValue(VarbitID.PRAYER_MYSTIC_VIGOUR_UNLOCKED) > 0 ? Combat.MYSTIC_VIGOUR : 0;
 				unlocks = u;
+				questsDone = readQuests(en);
 				unlocksRead = true;
 				if (System.currentTimeMillis() - pricedAt > PRICES_MAX_AGE_MS)
 				{
@@ -289,6 +346,82 @@ public class GearAdvisorPlugin extends Plugin
 				snapshotQueued = false;
 			}
 		});
+	}
+
+	/**
+	 * Client thread. The dataset's quests you've finished, plus the ones this client can't map to a quest (so they never
+	 * show as an unfinished hint).
+	 */
+	private Set<String> readQuests(Engine en)
+	{
+		Map<String, Quest> byName = new HashMap<>();
+		for (Quest q : Quest.values())
+		{
+			byName.put(q.getName(), q);
+		}
+		Set<String> done = new HashSet<>();
+		for (String name : en.questNames())
+		{
+			Quest q = byName.get(name);
+			if (q == null || q.getState(client) == QuestState.FINISHED)
+			{
+				done.add(name);
+			}
+		}
+		return Collections.unmodifiableSet(done);
+	}
+
+	/** The live price mode: only when switched on, only while the panel is open, at most every 5 minutes. */
+	private void requestLivePrices(Engine en)
+	{
+		if (!config.precisePrices() || !panelOpen || liveQueued
+			|| System.currentTimeMillis() - liveAt < LIVE_PRICES_MAX_AGE_MS)
+		{
+			return;
+		}
+		liveQueued = true;
+		live.fetch(en.pricedIds(), p ->
+		{
+			liveQueued = false;
+			liveAt = System.currentTimeMillis();   // a failure also waits 5 minutes before trying again
+			if (p != null)
+			{
+				livePrices = p;
+				schedule();
+			}
+			else
+			{
+				log.debug("Gear Advisor: live prices unavailable; using RuneLite's");
+			}
+		});
+	}
+
+	/** Your keep-list from the settings: exact item names, in the order you added them. */
+	private Set<String> keepList()
+	{
+		Set<String> out = new LinkedHashSet<>();
+		for (String s : config.keep().split(","))
+		{
+			if (!s.trim().isEmpty())
+			{
+				out.add(s.trim());
+			}
+		}
+		return Collections.unmodifiableSet(out);
+	}
+
+	private void keep(String name)
+	{
+		Set<String> k = new LinkedHashSet<>(keepList());
+		k.add(name);
+		configManager.setConfiguration(GearAdvisorConfig.GROUP, "keep", String.join(", ", k));
+	}
+
+	private void unkeep(String name)
+	{
+		Set<String> k = new LinkedHashSet<>(keepList());
+		k.remove(name);
+		configManager.setConfiguration(GearAdvisorConfig.GROUP, "keep", String.join(", ", k));
 	}
 
 	private AccountType accountType()

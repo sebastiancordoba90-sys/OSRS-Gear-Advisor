@@ -25,6 +25,28 @@ public final class Combat
 	final int magicAcc, magicDmg;                     // magicDmg in tenths of a percent (Augury 40 = +4%)
 	final String meleePrayer, rangedPrayer, magicPrayer;
 
+	/**
+	 * Fixed boosted levels and prayer factors, as a calculator test case states them (e.g. 118 attack and strength with
+	 * Piety's 120/123); no potion is applied on top.
+	 */
+	Combat(int attack, int strength, int ranged, int magic, int meleeAcc, int meleeStr, int rangedAcc, int rangedStr,
+		int magicAcc, int magicDmg, boolean burst, boolean sharpEye)
+	{
+		this.attack = attack;
+		this.strength = strength;
+		this.ranged = ranged;
+		this.magic = magic;
+		this.meleeAcc = meleeAcc;
+		this.meleeStr = meleeStr;
+		this.rangedAcc = rangedAcc;
+		this.rangedStr = rangedStr;
+		this.magicAcc = magicAcc;
+		this.magicDmg = magicDmg;
+		this.burst = burst;
+		this.sharpEye = sharpEye;
+		meleePrayer = rangedPrayer = magicPrayer = "as stated";
+	}
+
 	Combat(PlayerState p)
 	{
 		int att = p.level(Skills.index("Attack")), str = p.level(Skills.index("Strength"));

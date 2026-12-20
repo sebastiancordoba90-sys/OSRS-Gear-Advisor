@@ -3,14 +3,20 @@ package com.gearadvisor.engine;
 import com.gearadvisor.data.GearItem;
 import com.gearadvisor.data.Skills;
 import java.util.Arrays;
+import java.util.Set;
 
-/** Who you are, as far as gear goes: account mode and real skill levels. An immutable snapshot; no game access. */
+/**
+ * Who you are, as far as gear goes: account mode, real skill levels, prayer unlocks and finished quests. An immutable
+ * snapshot; no game access.
+ */
 public final class PlayerState
 {
 	public final AccountType account;
 	private final byte[] levels;   // Skills.NAMES order; null until the game has sent your stats
 	/** Combat.PIETY, RIGOUR, AUGURY, DEADEYE, MYSTIC_VIGOUR bits: prayers you have unlocked. */
 	public final int unlocks;
+	/** Names of quests you have finished, as the Wiki names them; null when not known (then no quest hints). */
+	public final Set<String> questsDone;
 
 	public PlayerState(AccountType account, int[] levels)
 	{
@@ -19,8 +25,14 @@ public final class PlayerState
 
 	public PlayerState(AccountType account, int[] levels, int unlocks)
 	{
+		this(account, levels, unlocks, null);
+	}
+
+	public PlayerState(AccountType account, int[] levels, int unlocks, Set<String> questsDone)
+	{
 		this.account = account;
 		this.unlocks = unlocks;
+		this.questsDone = questsDone;
 		if (levels == null)
 		{
 			this.levels = null;
