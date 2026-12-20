@@ -156,6 +156,20 @@ public final class Engine
 	/** As above, with your budget or time limit applied to the upgrade ranking. */
 	public Analysis analyse(PlayerState player, int[] ids, int[] qty, Set<String> keep, Prices prices, Limits limits)
 	{
+		return analyse(player, ids, qty, keep, prices, limits, Focus.OVERALL);
+	}
+
+	static final int COINS = 995, PLATINUM = 13204;   // a platinum token is 1,000 coins
+
+	/** As above, with the Upgrades tab's focus: the monsters and weapon type a combat style is judged on. */
+	public Analysis analyse(PlayerState player, int[] ids, int[] qty, Set<String> keep, Prices prices, Limits limits,
+		Focus focus)
+	{
+		long cash = 0;
+		for (int i = 0; i < ids.length; i++)
+		{
+			cash += ids[i] == COINS ? qty[i] : ids[i] == PLATINUM ? 1000L * qty[i] : 0;
+		}
 		Map<Slot, List<OwnedGear.Entry>> entries = OwnedGear.summarize(ds, ids, qty);
 		Map<Slot, List<Owned>> gear = new EnumMap<>(Slot.class);
 		Map<String, List<Owned>> bySlot = new HashMap<>();
@@ -189,12 +203,22 @@ public final class Engine
 				}
 			}
 		}
-		Comparator<Suggestion> order = Comparator.comparing((Suggestion s) -> s.item.slot).thenComparing(s -> s.item.name);
-		redundant.sort(order);
-		kept.sort(order);
+		// what each would bring in, most valuable first: the sales that pay for upgrades
+		boolean iron = player.account.ironman();
+		for (int i = 0; i < redundant.size(); i++)
+		{
+			Suggestion s = redundant.get(i);
+			redundant.set(i, new Suggestion(s.item, s.quantity, s.beatenBy, s.purposes, s.disposal, null,
+				Worth.of(s.item, s.quantity, prices, iron)));
+		}
+		redundant.sort(Comparator.comparingLong((Suggestion s) -> -Math.max(0, s.worth.gp))
+			.thenComparing(s -> s.item.slot).thenComparing(s -> s.item.name));
+		kept.sort(Comparator.comparing((Suggestion s) -> s.item.slot).thenComparing(s -> s.item.name));
 
 		List<Analysis.Setup> setups = Collections.emptyList();
 		Map<String, List<Upgrade>> upgrades = Collections.emptyMap();
+		Map<String, List<Analysis.Track>> tracks = Collections.emptyMap();
+		List<Upgrade> overall = Collections.emptyList();
 		if (player.levelsKnown())
 		{
 			Set<Integer> ownedIds = new HashSet<>();
@@ -210,12 +234,15 @@ public final class Engine
 			{
 				redundantIds.add(s.item.id);
 			}
-			Upgrades u = new Upgrades(this, player, prices, ownedIds, bySlot, redundantIds, keep, limits);
+			Upgrades u = new Upgrades(this, player, prices, ownedIds, bySlot, redundantIds, keep, limits, focus, cash);
 			setups = Collections.unmodifiableList(u.setups());
-			upgrades = Collections.unmodifiableMap(u.run());
+			Upgrades.Result r = u.run();
+			upgrades = Collections.unmodifiableMap(r.upgrades);
+			tracks = Collections.unmodifiableMap(r.tracks);
+			overall = Collections.unmodifiableList(r.overall);
 		}
 		return new Analysis(player, Collections.unmodifiableMap(gear), Collections.unmodifiableList(redundant),
-			Collections.unmodifiableList(kept), setups, upgrades);
+			Collections.unmodifiableList(kept), setups, upgrades, tracks, overall, cash, focus);
 	}
 
 	// ---- redundancy ------------------------------------------------------------------------------------------------

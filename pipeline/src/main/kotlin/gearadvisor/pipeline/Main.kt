@@ -12,6 +12,9 @@ private const val USAGE = """Usage: gradlew -p pipeline run --args="build [--ref
   --refresh  ignore cached Wiki responses
   --summary  also write what changed (Markdown) to this file, for the Plugin Hub update PR"""
 
+/** Item pages whose infobox options include Dismantle. */
+const val DISMANTLE_SEARCH = """insource:"Dismantle" insource:/options[0-9]* *= *[^|}]*Dismantle/"""
+
 private val GUIDES = mapOf(
     "melee" to "Guide:Melee Gear Progression",
     "ranged" to "Guide:Ranged Gear Progression",
@@ -56,7 +59,9 @@ fun main(args: Array<String>) {
         .mapValues { (_, l) -> l.filter { s -> s.from == null || !OTHER_MODE.containsMatchIn(s.from) } }
     val shops = shopSources(wiki.bucket("storeline", listOf("page_name", "sold_by", "sold_item", "store_currency", "sold_item_json")))
     val makes = makeSources(wiki.bucket("recipe", listOf("page_name", "production_json")))
-    step(t0, wiki, "sources", "${drops.size} dropped, ${shops.size} sold, ${makes.size} made item names")
+    // pages whose infobox offers "Dismantle" (faceguard, godswords, ornament kits): the parts can be sold instead
+    val dismantle = wiki.searchTitles(DISMANTLE_SEARCH)
+    step(t0, wiki, "sources", "${drops.size} dropped, ${shops.size} sold, ${makes.size} made item names; ${dismantle.size} pages can be dismantled")
 
     // 4. Progression ladders
     val placements = GUIDES.flatMap { (style, title) -> parseGuide(style, wiki.wikitext(title) ?: error("missing $title"), resolve) }
@@ -83,18 +88,21 @@ fun main(args: Array<String>) {
         item.copy(
             req = reqs[item.page], quests = quests[item.page],
             src = withIds.ifEmpty { null }, tags = tags.ifEmpty { null },
+            dis = item.page in dismantle && withIds.any { it.t == "make" },
         )
     }
     val allLadders = ladders + curated.ladders
 
     // 6. Monsters: the reference set for DPS, and every monster a kept drop source names (ironman time to kill)
     val table = loadMonsterTable(Path.of("pipeline/curated"))
-    val wanted = items.flatMap { it.src.orEmpty() }.filter { it.t == "drop" }.mapNotNull { it.from }.toSet() + table.reference
-    val monsters = pickMonsters(wiki.bucket("infobox_monster", MONSTER_FIELDS), wanted, table.reference.toSet())
-    step(t0, wiki, "monsters", "${monsters.size} monsters (${monsters.count { it.ref }}/${table.reference.size} reference) for ${wanted.size} names")
+    val wanted = items.flatMap { it.src.orEmpty() }.filter { it.t == "drop" }.mapNotNull { it.from }.toSet() + table.all
+    val monsters = pickMonsters(wiki.bucket("infobox_monster", MONSTER_FIELDS), wanted, table)
+    step(t0, wiki, "monsters", "${monsters.size} monsters for ${wanted.size} names; focus sets " +
+        table.focus.entries.joinToString { (f, l) -> "$f ${monsters.count { f in it.focus.orEmpty() }}/${l.size}" })
 
     val problems = curated.problems + check(items, allLadders, previousCount(out)) +
-        table.reference.filter { r -> monsters.none { it.name == r && it.ref } }.map { "monsters.json: no infobox_monster row for '$it'" }
+        table.all.filter { r -> monsters.none { it.name == r } }.map { "monsters.json: no infobox_monster row for '$it'" } +
+        table.styles.keys.filter { it !in table.all }.map { "monsters.json: styles given for '$it', which no focus lists" }
     report(items, allLadders)
     if (problems.isNotEmpty()) {
         System.err.println("\nNot written: ${problems.size} problem(s)\n  " + problems.joinToString("\n  "))
@@ -139,6 +147,7 @@ fun check(items: List<Item>, ladders: List<Ladder>, previous: Int?): List<String
     expect("Dragon defender", "Defence 60") { it.req?.get("Defence") == 60 }
     expect("Barrows gloves", "untradeable") { !it.tradeable }
     expect("Rune scimitar", "a shop source") { it.src?.any { s -> s.t == "shop" } == true }
+    expect("Neitiznot faceguard", "a Dismantle option") { it.dis }
     expect("Abyssal whip", "dropped by Abyssal demon") { it.src?.any { s -> s.t == "drop" && s.from == "Abyssal demon" } == true }
     val melee = ladders.find { it.key == "melee/weapon" }
     if (melee == null || "Abyssal whip" !in melee.pages) p += "melee/weapon ladder missing or has no Abyssal whip"

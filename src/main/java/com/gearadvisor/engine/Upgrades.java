@@ -13,6 +13,7 @@ import com.gearadvisor.engine.Dps.Style;
 import com.gearadvisor.engine.Upgrade.Kind;
 import com.gearadvisor.engine.Upgrade.Step;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -25,23 +26,31 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Upgrades worth making, per combat style and per skill, each with its full path and cost, ranked by "bang for buck":
+ * Gear progression per combat style and per skill. For every slot, a track: the items above what you use there, each
+ * doing more and costing more than the one before, so you can see how far ahead you can skip. Each rung says what it
+ * replaces, what it costs, what you can sell from that slot to pay for it, and whether you can afford it. Picks rank by
+ * "bang for buck":
  * gain per million gp for mains, gain per hour for ironmen.
  * <ul>
- * <li><b>Combat gain</b>: average DPS over the reference monsters, with the upgrade in your best owned set for the
- * style, against that set as it is.</li>
- * <li><b>Main cost</b>: the cheapest of buying it on the GE, buying the parts you're missing and making it, or a coin
- * shop; minus what you get for the items it makes redundant (GE price after tax, or high alch when that pays more).</li>
+ * <li><b>Combat gain</b>: average DPS with the item in your best owned set for the style, against the monsters your
+ * focus picks (any: the general reference set; bosses; everything else), narrowed to a weapon type if you chose one.</li>
+ * <li><b>Main cost</b>: the GE price when it can be bought, or a coin shop when that's cheaper; parts and making it only
+ * when the item itself can't be bought.</li>
+ * <li><b>Selling for a slot</b>: the items the upgrade replaces, and ones already unused in that slot (GE after tax;
+ * untradeables that can be dismantled are, and their parts sold; else alched). Your keep-list is never sold.</li>
  * <li><b>Ironman cost</b>: the fastest drop (expected kills × time to kill with your best set + 5 s), coin shop or
- * recipe whose parts you own or can get the same way (one level deep). Items it makes redundant are alched.</li>
+ * recipe whose parts you own or can get the same way (one level deep).</li>
  * <li><b>Skilling</b>: tools by steps up their ladder; the standard XP outfits by XP % per piece.</li>
+ * <li><b>Pick</b>: per track, the best bang for buck you can afford, else the cheapest rung. Overall ranks each group's
+ * pick: affordable first, with tool tiers counted as 5% each and outfit XP as its percentage.</li>
  * </ul>
  */
 final class Upgrades
 {
 	private static final int COSTED = Integer.MAX_VALUE;   // every candidate over MIN_GAIN gets a cost path: a cheap
 	                                                     // small gain can be the best bang for buck
-	private static final int SHOWN = 5;            // ranked upgrades kept per group
+	private static final int RUNGS = 5;            // rungs shown per track (the pick, and the rest above it first)
+	private static final double TIER_WORTH = 0.05; // a tool tier, compared with combat gains in the Overall ranking
 	private static final int UNKNOWN_SHOWN = 2;    // upgrades with no known cost kept per group, after the ranked ones
 	private static final double MIN_GAIN = 0.005;  // ignore combat gains under 0.5%
 	private static final double SECONDS_PER_KILL_EXTRA = 5;   // respawn, looting, walking
@@ -65,11 +74,15 @@ final class Upgrades
 	private final Set<Integer> alreadyRedundant;   // already suggested for disposal: not counted again
 	private final Set<String> keep;                // you chose to keep these: an upgrade never sells them
 	private final Limits limits;
+	private final Focus focus;
+	private final long cash;
 
 	Upgrades(Engine en, PlayerState player, Prices prices, Set<Integer> ownedIds, Map<String, List<Owned>> bySlot,
-		Set<Integer> alreadyRedundant, Set<String> keep, Limits limits)
+		Set<Integer> alreadyRedundant, Set<String> keep, Limits limits, Focus focus, long cash)
 	{
 		this.limits = limits;
+		this.focus = focus;
+		this.cash = cash;
 		this.en = en;
 		this.alreadyRedundant = alreadyRedundant;
 		this.keep = keep;
@@ -77,6 +90,7 @@ final class Upgrades
 		this.player = player;
 		this.prices = prices;
 		this.combat = new Combat(player);
+		this.combat.weapon = focus.weapon;   // a weapon type narrows only its own style
 		this.iron = player.account.ironman();
 		this.ownedIds = ownedIds;
 		this.bySlot = bySlot;
@@ -112,7 +126,7 @@ final class Upgrades
 		}
 		for (Style s : Style.values())
 		{
-			Loadouts lo = new Loadouts(s, wearable.get(s), combat, ds.referenceMonsters());
+			Loadouts lo = new Loadouts(s, wearable.get(s), combat, monsters(s));
 			loadouts.put(s, lo);
 			GearItem[] set = lo.best();
 			base.put(s, set);
@@ -120,7 +134,26 @@ final class Upgrades
 		}
 	}
 
-	/** Your best owned set per style and its average DPS over the reference monsters. */
+	/**
+	 * The monsters a style's DPS is averaged over: the general reference set, unless your focus narrows this style to
+	 * bosses or to everything else; either way only monsters the style can hit (Zulrah is out of melee reach).
+	 */
+	private List<Monster> monsters(Style s)
+	{
+		int hit = s == Style.MELEE ? Monster.HIT_MELEE : s == Style.RANGED ? Monster.HIT_RANGED : Monster.HIT_MAGIC;
+		Focus.Target t = focus.narrows(s) ? focus.target : Focus.Target.ANY;
+		List<Monster> out = new ArrayList<>();
+		for (Monster m : t == Focus.Target.ANY ? ds.referenceMonsters() : ds.focusMonsters())
+		{
+			if (m.hitBy(hit) && (t == Focus.Target.ANY || m.boss() == (t == Focus.Target.BOSSES)))
+			{
+				out.add(m);
+			}
+		}
+		return out.isEmpty() ? ds.referenceMonsters() : out;
+	}
+
+	/** Your best owned set per style and its average DPS over the monsters it's judged against. */
 	List<Analysis.Setup> setups()
 	{
 		List<Analysis.Setup> out = new ArrayList<>();
@@ -141,17 +174,138 @@ final class Upgrades
 		return out;
 	}
 
-	Map<String, List<Upgrade>> run()
+	/** Tracks per group, each group's picks (and a couple of unknown-cost ideas), and the overall order. */
+	static final class Result
 	{
-		Map<String, List<Upgrade>> out = new LinkedHashMap<>();
+		final Map<String, List<Upgrade>> upgrades = new LinkedHashMap<>();
+		final Map<String, List<Analysis.Track>> tracks = new LinkedHashMap<>();
+		final List<Upgrade> overall = new ArrayList<>();
+	}
+
+	Result run()
+	{
+		Map<String, List<Upgrade>> groups = new LinkedHashMap<>();
 		for (Style s : Style.values())
 		{
-			out.put(label(s), rank(combat(s)));
+			groups.put(label(s), combat(s));
 		}
 		Map<String, List<Upgrade>> skills = new TreeMap<>();
 		tools(skills);
 		outfits(skills);
-		skills.forEach((k, v) -> out.put(k, rank(v)));
+		groups.putAll(skills);
+		Result r = new Result();
+		groups.forEach((group, all) ->
+		{
+			List<Upgrade> unknown = new ArrayList<>();
+			List<Analysis.Track> tracks = tracks(group, all, unknown);
+			List<Upgrade> picks = new ArrayList<>();
+			for (Analysis.Track t : tracks)
+			{
+				picks.add(t.pick);
+			}
+			if (!tracks.isEmpty() && (combatGroup(group) || trained(group)))
+			{   // a skill you own no tool or outfit piece for is probably not one you train: Skilling still lists it
+				r.overall.add(tracks.get(0).pick);
+			}
+			unknown.sort(Comparator.comparingDouble((Upgrade u) -> -u.gain));
+			Set<String> seen = new HashSet<>();
+			int extra = 0;
+			for (Upgrade u : unknown)
+			{
+				if (extra < UNKNOWN_SHOWN && seen.add(u.slot + "|" + Math.round(u.gain * 1e6)))
+				{
+					picks.add(u);
+					extra++;
+				}
+			}
+			r.tracks.put(group, Collections.unmodifiableList(tracks));
+			r.upgrades.put(group, Collections.unmodifiableList(picks));
+		});
+		r.overall.sort(BEST);
+		return r;
+	}
+
+	private static boolean combatGroup(String group)
+	{
+		return group.equals("Melee") || group.equals("Ranged") || group.equals("Magic");
+	}
+
+	/** Whether you own a tool or outfit piece for this skill. */
+	private boolean trained(String skill)
+	{
+		for (List<Owned> l : bySlot.values())
+		{
+			for (Owned o : l)
+			{
+				for (Purpose p : o.purposes)
+				{
+					if ((p.role == Purpose.Role.TOOL || p.role == Purpose.Role.OUTFIT) && skill.equals(p.detail))
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	/** Affordable first, then bang for buck. */
+	private static final Comparator<Upgrade> BEST = Comparator
+		.comparing((Upgrade u) -> u.afford == Upgrade.Afford.SHORT)
+		.thenComparingDouble(u -> -u.score);
+
+	/**
+	 * One track per slot: rungs with a known cost, each kept only when it does more than every cheaper one (so the list
+	 * climbs), within your budget or time limit. The pick is the best scored rung you can afford, else the cheapest.
+	 * Upgrades with no known cost go to unknown.
+	 */
+	private List<Analysis.Track> tracks(String group, List<Upgrade> all, List<Upgrade> unknown)
+	{
+		Map<String, List<Upgrade>> bySlotName = new LinkedHashMap<>();
+		for (Upgrade u : all)
+		{
+			if (u.score < 0)
+			{
+				unknown.add(u);
+			}
+			else if (limits.allows(u))
+			{
+				bySlotName.computeIfAbsent(u.slot, k -> new ArrayList<>()).add(u);
+			}
+		}
+		List<Analysis.Track> out = new ArrayList<>();
+		bySlotName.forEach((slot, list) ->
+		{
+			list.sort(Comparator.comparingDouble((Upgrade u) -> iron ? u.hours : u.netGp)
+				.thenComparingDouble(u -> -u.gain));
+			List<Upgrade> rungs = new ArrayList<>();
+			double top = Double.NEGATIVE_INFINITY;
+			for (Upgrade u : list)
+			{
+				if (u.gain > top + 1e-9)
+				{
+					rungs.add(u);
+					top = u.gain;
+				}
+			}
+			Upgrade pick = null;
+			for (Upgrade u : rungs)
+			{
+				if (u.afford != Upgrade.Afford.SHORT && (pick == null || u.score > pick.score))
+				{
+					pick = u;
+				}
+			}
+			if (pick == null)
+			{
+				pick = rungs.get(0);
+			}
+			int at = rungs.indexOf(pick);
+			int first = Math.max(0, Math.min(at, rungs.size() - RUNGS));
+			List<Upgrade> shown = new ArrayList<>(rungs.subList(first, Math.min(rungs.size(), first + RUNGS)));
+			out.add(new Analysis.Track(group, slot, pick.from, Collections.unmodifiableList(shown), pick));
+		});
+		out.sort((a, b) -> BEST.compare(a.pick, b.pick));
 		return out;
 	}
 
@@ -188,9 +342,25 @@ final class Upgrades
 		{
 			GearItem g = (GearItem) gains.get(i)[0];
 			double gain = (double) gains.get(i)[1];
-			out.add(cost(label(s), g, gain, String.format("+%.1f%% %s DPS", gain * 100, s.key)));
+			out.add(cost(label(s), Loadouts.slotOf(g).label(), replaced(set, lo.with(set, g)), g, gain,
+				String.format("+%.1f%% %s DPS", gain * 100, s.key), gain));
 		}
 		return out;
+	}
+
+	/** What the trial set no longer wears from the set: the weapon and shield a two-hander replaces, the old ammo. */
+	private static List<GearItem> replaced(GearItem[] set, GearItem[] trial)
+	{
+		List<GearItem> out = new ArrayList<>(2);
+		List<GearItem> now = Arrays.asList(trial);
+		for (GearItem g : set)
+		{
+			if (g != null && !now.contains(g))
+			{
+				out.add(g);
+			}
+		}
+		return Collections.unmodifiableList(out);
 	}
 
 	/** Items you don't own, can wear now and that do this style's job; one per Wiki page (the cheapest to buy). */
@@ -253,6 +423,27 @@ final class Upgrades
 
 	private void tools(Map<String, List<Upgrade>> out)
 	{
+		// your best tool per skill, over all its ladders: a dragon axe means no bronze felling axe
+		Map<String, Integer> bestLevel = new HashMap<>();
+		Map<String, String> bestPage = new HashMap<>();
+		for (Ladder l : ds.ladders())
+		{
+			if (!l.key.startsWith("skill:"))
+			{
+				continue;
+			}
+			String skill = l.key.substring(6, l.key.indexOf('/'));
+			for (int i = 0; i < l.size(); i++)
+			{
+				GearItem g = en.itemOnPage(l.page(i));
+				int lvl = g == null ? 0 : Math.max(1, g.requiredLevel(Skills.index(skill)));
+				if (ownedPages.contains(l.page(i)) && lvl > bestLevel.getOrDefault(skill, -1))
+				{
+					bestLevel.put(skill, lvl);
+					bestPage.put(skill, l.page(i));
+				}
+			}
+		}
 		for (Ladder l : ds.ladders())
 		{
 			if (!l.key.startsWith("skill:"))
@@ -279,9 +470,13 @@ final class Upgrades
 					ownedPage = l.page(i);
 				}
 			}
-			// the upgrade worth naming is the best tool you can use: every version at that level competes on cost
-			int topLevel = -1;
-			List<GearItem> top = new ArrayList<>();
+			if (bestLevel.getOrDefault(skill, -1) > ownedLevel)
+			{
+				ownedLevel = bestLevel.get(skill);   // a better tool on another ladder sets the floor
+				ownedPage = bestPage.get(skill);
+			}
+			// one rung per level above yours that you can use: every version at a level competes on cost
+			Map<Integer, List<GearItem>> atLevel = new TreeMap<>();
 			for (int i = 0; i < l.size(); i++)
 			{
 				GearItem g = en.itemOnPage(l.page(i));
@@ -290,34 +485,40 @@ final class Upgrades
 					continue;
 				}
 				int lvl = Math.max(1, g.requiredLevel(si));
-				if (lvl > topLevel)
+				if (lvl > ownedLevel)
 				{
-					topLevel = lvl;
-					top.clear();
-				}
-				if (lvl == topLevel)
-				{
-					top.add(g);
+					atLevel.computeIfAbsent(lvl, k -> new ArrayList<>()).add(g);
 				}
 			}
-			if (topLevel <= ownedLevel)
+			GearItem owned = ownedPage == null ? null : en.itemOnPage(ownedPage);
+			List<GearItem> from = owned == null ? Collections.<GearItem>emptyList() : List.of(owned);
+			String slot = cap(l.key.substring(l.key.indexOf('/') + 1));
+			String was = ownedPage != null ? ownedPage + " → " : "";
+			for (Map.Entry<Integer, List<GearItem>> e : atLevel.entrySet())
 			{
-				continue;
-			}
-			int steps = levels.indexOf(topLevel) - (ownedLevel < 0 ? -1 : levels.indexOf(ownedLevel));
-			String from = ownedPage != null ? ownedPage + " → " : "";
-			Upgrade best = null;
-			for (GearItem g : top)
-			{
-				Upgrade u = cost(skill, g, steps, "+" + steps + (steps == 1 ? " tier" : " tiers") + " (" + from
-					+ g.page() + ")");
-				if (best == null || u.score > best.score)
+				int steps = 0;   // this ladder's level steps above yours, up to this one
+				for (int lv : levels)
 				{
-					best = u;
+					steps += lv > ownedLevel && lv <= e.getKey() ? 1 : 0;
 				}
+				Upgrade best = null;
+				for (GearItem g : e.getValue())
+				{
+					Upgrade u = cost(skill, slot, from, g, steps, "+" + steps + (steps == 1 ? " tier" : " tiers") + " ("
+						+ was + g.page() + ")", steps * TIER_WORTH);
+					if (best == null || u.score > best.score)
+					{
+						best = u;
+					}
+				}
+				out.computeIfAbsent(skill, k -> new ArrayList<>()).add(best);
 			}
-			out.computeIfAbsent(skill, k -> new ArrayList<>()).add(best);
 		}
+	}
+
+	private static String cap(String s)
+	{
+		return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
 	}
 
 	private void outfits(Map<String, List<Upgrade>> out)
@@ -356,8 +557,9 @@ final class Upgrades
 				}
 				boolean completes = have.size() == OUTFIT_XP.size() - 1;
 				double xp = OUTFIT_XP.get(slot) + (completes ? OUTFIT_SET_XP : 0);
-				out.computeIfAbsent(skill, k -> new ArrayList<>()).add(cost(skill, g, xp,
-					String.format("+%.1f%% %s XP%s", xp, skill, completes ? " (completes the set)" : "")));
+				out.computeIfAbsent(skill, k -> new ArrayList<>()).add(cost(skill, "Outfit · " + cap(slot),
+					Collections.emptyList(), g, xp, String.format("+%.1f%% %s XP%s", xp, skill,
+						completes ? " (completes the set)" : ""), xp / 100));
 			});
 		});
 	}
@@ -379,7 +581,13 @@ final class Upgrades
 		}
 	}
 
-	private Upgrade cost(String group, GearItem g, double gain, String gainLabel)
+	/**
+	 * @param slot  the track: "Head", "Pickaxe"
+	 * @param from  what you use there now
+	 * @param norm  the gain on the Overall scale (a DPS fraction, tool tiers × 5%, outfit XP / 100)
+	 */
+	private Upgrade cost(String group, String slot, List<GearItem> from, GearItem g, double gain, String gainLabel,
+		double norm)
 	{
 		List<Step> steps = new ArrayList<>();
 		questsFirst(g, steps);
@@ -391,34 +599,104 @@ final class Upgrades
 			if (effort != null)
 			{
 				steps.addAll(effort.steps);
-				return new Upgrade(group, g, gain, gainLabel, steps, Long.MIN_VALUE, effort.hours,
-					iron ? gain / (effort.hours + 0.05) : -1);
+				return new Upgrade(group, slot, from, g, gain, gainLabel, steps, Collections.emptyList(), effort.gp,
+					Long.MIN_VALUE, effort.hours, iron ? norm / (effort.hours + 0.05) : -1, Upgrade.Afford.NOW, 0);
 			}
 			steps.add(new Step(Kind.NEED, g.name + ": " + describe(g), 0, 0));
-			return new Upgrade(group, g, gain, gainLabel, steps, Long.MIN_VALUE, Double.NaN, -1);
+			return new Upgrade(group, slot, from, g, gain, gainLabel, steps, Collections.emptyList(), Long.MIN_VALUE,
+				Long.MIN_VALUE, Double.NaN, -1, Upgrade.Afford.NOW, 0);
 		}
-		long received = 0;
+		List<Step> sales = new ArrayList<>();
+		long replacedGp = 0, unusedGp = 0;
+		Set<Integer> counted = new HashSet<>();
 		for (Owned r : retired(g))
 		{
-			Step sale = disposal(r);
-			received += sale.gp;
-			steps.add(sale);
+			Step sale = Worth.of(r.item, r.quantity, prices, iron);
+			counted.add(r.item.id);
+			if (sale.gp > 0)
+			{
+				replacedGp += sale.gp;
+				sales.add(sale);
+			}
+		}
+		for (GearItem f : from)
+		{   // what you'd stop wearing for this, even if it keeps a niche (a faceguard's prayer bonus)
+			if (!keep.contains(f.name) && counted.add(f.id))
+			{
+				Step sale = Worth.of(f, 1, prices, iron);
+				if (sale.gp > 0)
+				{
+					replacedGp += sale.gp;
+					sales.add(new Step(sale.kind, sale.what + ", replaced in your setup", sale.gp, 0));
+				}
+			}
+		}
+		for (Owned r : bySlot.getOrDefault(Purpose.ladderSlot(g), Collections.emptyList()))
+		{
+			if (alreadyRedundant.contains(r.item.id) && !keep.contains(r.item.name) && sameJob(r, group)
+				&& counted.add(r.item.id))
+			{
+				Step sale = Worth.of(r.item, r.quantity, prices, iron);
+				if (sale.gp > 0)
+				{
+					unusedGp += sale.gp;
+					sales.add(new Step(sale.kind, sale.what + ", already unused", sale.gp, 0));
+				}
+			}
 		}
 		steps.addAll(get.steps);
-		long net = get.gp - received;
+		long net = get.gp - replacedGp;
+		long funds = cash + replacedGp + unusedGp;
+		Upgrade.Afford afford = get.gp <= cash ? Upgrade.Afford.NOW
+			: get.gp <= funds ? Upgrade.Afford.WITH_SALES : Upgrade.Afford.SHORT;
 		double score;
 		if (iron)
 		{
-			score = gain / (get.hours + 0.05);
+			score = norm / (get.hours + 0.05);
 		}
 		else
 		{
-			// free or profitable upgrades rank by gain first; a bigger profit only breaks ties (it adds under 1, while
-			// gains apart by MIN_GAIN differ by 5000)
-			score = net <= 0 ? gain * 1e6 + Math.min(-net, 1_000_000_000L) / 1e9 : gain / (net / 1e6);
+			// gain per million gp, plus a million: a +0.5% ring for 12k shouldn't outrank +6% for 6m; free ones (what
+			// they replace pays for them) score their whole gain
+			score = norm / (Math.max(0, net) / 1e6 + 1);
 		}
-		return new Upgrade(group, g, gain, gainLabel, steps, iron && get.gp == 0 ? Long.MIN_VALUE : net,
-			iron ? get.hours : (get.hours > 0 ? get.hours : Double.NaN), score);
+		return new Upgrade(group, slot, from, g, gain, gainLabel, steps, Collections.unmodifiableList(sales), get.gp,
+			iron && get.gp == 0 ? Long.MIN_VALUE : net, iron ? get.hours : (get.hours > 0 ? get.hours : Double.NaN),
+			score, afford, afford == Upgrade.Afford.SHORT ? get.gp - funds : 0);
+	}
+
+	/** Whether an owned item does this group's job: melee gear (or tank armour) for Melee, a Mining tool for Mining. */
+	private static boolean sameJob(Owned r, String group)
+	{
+		for (Purpose p : r.purposes)
+		{
+			switch (p.role)
+			{
+				case MELEE:
+				case TANK:
+					if (group.equals("Melee"))
+					{
+						return true;
+					}
+					break;
+				case RANGED:
+				case MAGIC:
+					if (group.equals(p.role.label))
+					{
+						return true;
+					}
+					break;
+				case TOOL:
+				case OUTFIT:
+					if (group.equals(p.detail))
+					{
+						return true;
+					}
+					break;
+				default:
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -468,10 +746,13 @@ final class Upgrades
 
 	private static String times(int qty, String name)
 	{
-		return qty > 1 ? qty + " × " + name : name;
+		return Worth.times(qty, name);
 	}
 
-	/** Main: the cheapest of the GE, buying missing parts and making it, or a coin shop. Null when none has a price. */
+	/**
+	 * Main: the GE, or a coin shop when that's cheaper. Buying parts and making it only when the item itself can't be
+	 * bought: this is a progression plan, not a crafting margin. Null when none has a price.
+	 */
 	private Path cheapest(GearItem g, int qty)
 	{
 		Path best = null;
@@ -489,7 +770,7 @@ final class Upgrades
 				long gp = (long) s.price * qty;
 				p = new Path(List.of(new Step(Kind.SHOP, times(qty, g.name) + " (" + s.from + ")", -gp, 0)), gp, 0);
 			}
-			else if (s.type == Source.Type.MAKE && qty == 1 && skillsMet(s))
+			else if (s.type == Source.Type.MAKE && price <= 0 && qty == 1 && skillsMet(s))
 			{   // recipes for stacks make several at once and the Wiki rows don't say how many: price those on the GE
 				p = makeFromParts(g, s);
 			}
@@ -650,32 +931,6 @@ final class Upgrades
 		return out;
 	}
 
-	/**
-	 * How you'd get rid of what the upgrade retires, the whole stack: the GE after tax (taxed per item, as the GE does)
-	 * or high alch when that pays more (mains), alch (ironmen).
-	 */
-	private Step disposal(Owned o)
-	{
-		GearItem r = o.item;
-		int qty = (int) Math.min(Math.max(o.quantity, 1), Integer.MAX_VALUE);
-		String name = times(qty, r.name);
-		if (!iron && r.tradeable)
-		{
-			int sell = prices.sell(r.id);
-			long net = sell - Prices.tax(sell);
-			if (net > 0 && net >= r.alch)
-			{
-				return new Step(Kind.SELL, name + " (GE, after tax" + (prices.slowToSell(r.id, qty) ? ", slow to sell" : "")
-					+ ")", net * qty, 0);
-			}
-		}
-		if (r.alch > 0)
-		{
-			return new Step(Kind.ALCH, name, (long) r.alch * qty, 0);
-		}
-		return new Step(Kind.DROP, name + (r.tradeable ? "" : " (untradeable: drop or store)"), 0, 0);
-	}
-
 	private boolean owns(Source s, int i)
 	{
 		return (s.materialIds[i] > 0 && ownedIds.contains(s.materialIds[i])) || ownedNames.contains(s.materials[i]);
@@ -724,31 +979,5 @@ final class Upgrades
 			}
 		}
 		return "no source on the Wiki";
-	}
-
-	/**
-	 * Ranked upgrades first (best score), then a couple with no known cost (biggest gain). Items that do exactly the same
-	 * (same slot, same gain: a trimmed amulet and the plain one) appear once, the best-scored.
-	 */
-	private List<Upgrade> rank(List<Upgrade> all)
-	{
-		List<Upgrade> ranked = new ArrayList<>(), unknown = new ArrayList<>();
-		all.sort(Comparator.comparingDouble((Upgrade u) -> -u.score));
-		Set<String> seen = new HashSet<>();
-		for (Upgrade u : all)
-		{
-			if (u.score >= 0 && !limits.allows(u))
-			{
-				continue;   // over your budget or time limit
-			}
-			if (seen.add(u.target.slot + "|" + Math.round(u.gain * 1e6)))
-			{
-				(u.score >= 0 ? ranked : unknown).add(u);
-			}
-		}
-		unknown.sort(Comparator.comparingDouble((Upgrade u) -> -u.gain));
-		List<Upgrade> out = new ArrayList<>(ranked.subList(0, Math.min(SHOWN, ranked.size())));
-		out.addAll(unknown.subList(0, Math.min(UNKNOWN_SHOWN, unknown.size())));
-		return Collections.unmodifiableList(out);
 	}
 }

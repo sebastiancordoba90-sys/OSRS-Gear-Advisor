@@ -31,9 +31,10 @@ data class Item(
     val quests: List<String>? = null,        // quests the Wiki ties to wearing or obtaining it
     val src: List<Source>? = null,           // ways to obtain it: drops, shops, recipes
     val tags: List<String>? = null,          // curated: set effects, task bonuses, teleports, outfits, tools, special
+    val dis: Boolean = false,                // has a Dismantle option that gives back its recipe's parts
 )
 
-const val DATASET_VERSION = 3
+const val DATASET_VERSION = 5
 
 /** Items and monsters that only exist in other game modes: Leagues (incl. Echo bosses), Deadman, LMS, minigame loan copies, Gauntlet gear. */
 val OTHER_MODE = Regex(

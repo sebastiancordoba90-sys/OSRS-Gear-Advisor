@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Progression, not trading (after the first in-client test):
+  - Upgrades tab: **Show** Overall / Melee / Ranged / Magic / Skilling, with filters that depend on it (weapon type and
+    target for a combat style, skill for skilling). Overall lists each group's best next step, affordable first.
+  - Slot tracks: what you wear now, then every step above it (each does more and costs more), so you can skip ahead;
+    the best value you can afford is starred.
+  - Each step says what it replaces, what it costs, what you can sell from that slot to pay for it, and whether your
+    cash (coins and platinum tokens) covers it.
+  - Mains buy the finished item; parts and crafting only when the item can't be bought (no more "buy 9 infernal
+    plates").
+  - Untradeables with a Dismantle option (faceguard, ornament kits, godswords) are dismantled and their parts sold,
+    not alched. Dataset v5 reads the option from the Wiki.
+  - Bank placeholders and fillers no longer count as items you own.
+  - Turning the plugin on while logged in now reads your levels, account type and items at once (it used to wait for
+    a login, so the Sell tab stayed empty).
+  - Sell tab: most valuable first, with what each brings in and a total.
+  - Monsters: target sets per content (bosses: Bossing, Raids, Wilderness bosses; non-boss: General and Slayer), the
+    styles each can be hit with, and a chosen phase for multi-phase bosses (Verzik phase 3, Tekton, Vet'ion).
+  - Tool tracks start above your best tool for the skill on any ladder (a dragon axe means no bronze felling axe).
+
 - Phase 0: project structure in Plugin Hub layout (plugin at the repo root, `build=standard`, BSD-2 licence), separate
   Kotlin Wiki pipeline in `pipeline/` (throttled, cached), dataset v1 with stats and item flags for 5,318 equippable
   items, plugin that lists the gear you own (bank, inventory, worn) by slot, test guarding against Hub-forbidden APIs.

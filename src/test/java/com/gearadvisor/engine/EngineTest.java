@@ -194,7 +194,7 @@ public class EngineTest
 
 	private static Engine synthetic(String... items) throws IOException
 	{
-		String json = "{\"version\":3,\"items\":[" + String.join(",", items) + "]}";
+		String json = "{\"version\":5,\"items\":[" + String.join(",", items) + "]}";
 		return new Engine(Dataset.read(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8))));
 	}
 

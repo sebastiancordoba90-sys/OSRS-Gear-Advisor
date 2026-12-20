@@ -3,6 +3,7 @@ package com.gearadvisor;
 import com.gearadvisor.data.Dataset;
 import com.gearadvisor.data.GearItem;
 import com.gearadvisor.data.Ladder;
+import com.gearadvisor.data.Monster;
 import com.gearadvisor.data.Skills;
 import com.gearadvisor.data.Source;
 import com.gearadvisor.data.Slot;
@@ -27,7 +28,7 @@ public class DatasetTest
 	@Test
 	public void readsTheContractFields() throws IOException
 	{
-		Dataset ds = parse("{\"version\":3,\"generated\":\"2026-12-19\",\"future\":{\"x\":1},\"items\":["
+		Dataset ds = parse("{\"version\":5,\"generated\":\"2026-12-19\",\"future\":{\"x\":1},\"items\":["
 			+ "{\"id\":4151,\"name\":\"Abyssal whip\",\"page\":\"Abyssal whip\",\"slot\":\"weapon\",\"atk\":[0,82,0,0,0],"
 			+ "\"def\":[0,0,0,0,0],\"str\":82,\"rstr\":0,\"mdmg\":0.0,\"prayer\":0,\"speed\":4,\"range\":1,"
 			+ "\"style\":\"Whip\",\"tradeable\":true,\"members\":true,\"buyLimit\":70,\"newField\":[1,2]},"
@@ -48,7 +49,7 @@ public class DatasetTest
 	@Test
 	public void readsRequirementsSourcesTagsAndLadders() throws IOException
 	{
-		Dataset ds = parse("{\"version\":3,\"items\":["
+		Dataset ds = parse("{\"version\":5,\"items\":["
 			+ "{\"id\":4151,\"name\":\"Abyssal whip\",\"slot\":\"weapon\",\"atk\":[0,82,0,0,0],\"def\":[0,0,0,0,0],"
 			+ "\"str\":82,\"rstr\":0,\"mdmg\":0.0,\"prayer\":0,\"tradeable\":true,\"members\":true,"
 			+ "\"req\":{\"Attack\":70,\"Sorcery\":50},\"quests\":[\"Ghosts Ahoy\"],\"tags\":[\"special\"],"
@@ -74,6 +75,31 @@ public class DatasetTest
 		assertEquals(1, melee.indexOf("Abyssal whip"));
 		assertEquals("early", melee.tier(0));
 		assertNull(melee.tier(1));
+	}
+
+	@Test
+	public void readsMonsterFocusStylesAndTheDismantleFlag() throws IOException
+	{
+		Dataset ds = parse("{\"version\":5,\"items\":["
+			+ "{\"id\":24271,\"name\":\"Neitiznot faceguard\",\"slot\":\"head\",\"atk\":[0,0,0,0,0],"
+			+ "\"def\":[0,0,0,0,0],\"str\":6,\"rstr\":0,\"mdmg\":0.0,\"prayer\":3,\"tradeable\":false,"
+			+ "\"members\":true,\"dis\":true}],\"monsters\":["
+			+ "{\"name\":\"Zulrah\",\"cb\":725,\"hp\":500,\"lvl\":[300,300],\"def\":[0,0,0,0,0,0,0],"
+			+ "\"focus\":[\"Bossing\",\"Future\"],\"styles\":[\"ranged\",\"magic\"]},"
+			+ "{\"name\":\"Hill Giant\",\"cb\":28,\"hp\":35,\"lvl\":[26,1],\"def\":[0,0,0,0,0,0,0],"
+			+ "\"ref\":true,\"focus\":[\"General\"]},"
+			+ "{\"name\":\"Cow\",\"cb\":2,\"hp\":8,\"lvl\":[1,1],\"def\":[0,0,0,0,0,0,0]}]}");
+		assertTrue(ds.get(24271).dismantles);
+		Monster z = ds.monster("Zulrah");
+		assertEquals(Monster.BOSSING, z.focus);   // an unknown focus is ignored
+		assertTrue(z.boss());
+		assertFalse(z.hitBy(Monster.HIT_MELEE));
+		assertTrue(z.hitBy(Monster.HIT_RANGED));
+		Monster giant = ds.monster("Hill Giant");
+		assertFalse(giant.boss());
+		assertTrue(giant.hitBy(Monster.HIT_MELEE));
+		assertEquals(2, ds.focusMonsters().size());   // the cow stands for no content
+		assertEquals(1, ds.referenceMonsters().size());
 	}
 
 	@Test(expected = IOException.class)

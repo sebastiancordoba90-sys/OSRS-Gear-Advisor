@@ -26,9 +26,11 @@ public final class GearItem
 	public final String[] quests;   // quests tied to wearing or obtaining it (interned)
 	public final String[] tags;     // curated tags: slayer-task, void-set, teleport, outfit:Mining, tool:Mining, special, ...
 	public final Source[] sources;
+	public final boolean dismantles; // a Dismantle option gives back its recipe's parts
 
 	GearItem(Builder b)
 	{
+		this.dismantles = b.dismantles;
 		this.id = b.id;
 		this.name = b.name;
 		this.page = b.page == null || b.page.equals(b.name) ? null : b.page;
@@ -97,7 +99,7 @@ public final class GearItem
 		Slot slot = Slot.OTHER;
 		short[] atk = new short[5], def = new short[5];
 		float mdmg;
-		boolean tradeable, members;
+		boolean tradeable, members, dismantles;
 		byte[] reqSkills = Dataset.NO_BYTES, reqLevels = Dataset.NO_BYTES;
 		String[] quests = Dataset.NO_STRINGS, tags = Dataset.NO_STRINGS;
 		Source[] sources = Dataset.NO_SOURCES;

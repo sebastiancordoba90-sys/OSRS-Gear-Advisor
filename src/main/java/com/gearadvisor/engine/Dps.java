@@ -201,10 +201,12 @@ final class Dps
 			stances = new int[][]{{type, ACCURATE}, {type, AGGRESSIVE}};
 		}
 		boolean fang = w != null && w.name.startsWith("Osmumten's fang");
+		int only = c.weapon == Focus.Weapon.STAB ? GearItem.STAB : c.weapon == Focus.Weapon.SLASH ? GearItem.SLASH
+			: c.weapon == Focus.Weapon.CRUSH ? GearItem.CRUSH : -1;
 		Hit best = Hit.NONE;
 		for (int[] s : stances)
 		{
-			if (stance != BEST && s[1] != stance)
+			if ((stance != BEST && s[1] != stance) || (only >= 0 && s[0] != only))
 			{
 				continue;
 			}
@@ -274,6 +276,12 @@ final class Dps
 		}
 		int defType = w.style.equals("Thrown") ? Monster.LIGHT : w.style.equals("Bow") ? Monster.STANDARD
 			: Monster.HEAVY;
+		if ((c.weapon == Focus.Weapon.THROWN && defType != Monster.LIGHT)
+			|| (c.weapon == Focus.Weapon.BOWS && defType != Monster.STANDARD)
+			|| (c.weapon == Focus.Weapon.CROSSBOWS && defType != Monster.HEAVY))
+		{
+			return Hit.NONE;
+		}
 		long defRoll = (long) (m.defenceLevel + 9) * (m.def[defType] + 64);
 		Hit best = Hit.NONE;
 		for (boolean accurate : new boolean[]{true, false})   // accurate, then rapid (one tick faster)
@@ -369,6 +377,10 @@ final class Dps
 		int base;
 		int speed;
 		boolean powered = w.style.equals("Powered Staff") || w.style.equals("Powered Book");
+		if ((c.weapon == Focus.Weapon.POWERED && !powered) || (c.weapon == Focus.Weapon.SPELLS && powered))
+		{
+			return Hit.NONE;
+		}
 		int matk = t.atk[GearItem.MAGIC];
 		int dmg = t.mdmgTenths;
 		if (powered)

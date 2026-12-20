@@ -1,4 +1,19 @@
 {
-  "_about": "General reference monsters: combat upgrades are judged by DPS averaged over these. They span low to very high defence and have no attribute that only special gear exploits. Each name is a Wiki page with an infobox_monster row; the pipeline stops if one is missing.",
-  "reference": ["Hill Giant", "Fire giant", "Ankou", "Abyssal demon", "General Graardor", "Commander Zilyana"]
+  "_about": "Monsters DPS is judged against, per content focus. Bossing, Raids and Wilderness list only bosses (the plugin's Bosses filter); revenants sit under Slayer. 'General' spans low to very high defence with no attribute only special gear exploits. 'styles' lists the only combat styles a monster can be hit with (e.g. Kree'arra flies out of melee reach); others take every style. Each name is a Wiki page (or 'Page#Version' for one version of a multi-phase boss) with an infobox_monster row; the pipeline stops if one is missing. Sources: each monster's Wiki page.",
+  "focus": {
+    "General": ["Hill Giant", "Fire giant", "Ankou", "Abyssal demon", "General Graardor", "Commander Zilyana"],
+    "Slayer": ["Abyssal demon", "Gargoyle", "Kurask", "Dust devil", "Nechryael", "Smoke devil", "Greater demon", "Black demon", "Hellhound", "Bloodveld", "Revenant knight", "Revenant dragon"],
+    "Bossing": ["General Graardor", "Commander Zilyana", "K'ril Tsutsaroth", "Kree'arra", "Vorkath", "Zulrah", "Cerberus", "Corporeal Beast", "Alchemical Hydra"],
+    "Raids": ["Tekton#Normal", "Vasa Nistirio", "Vespula", "The Maiden of Sugadinti", "Pestilent Bloat", "Xarpus", "Verzik Vitur#Normal mode, Phase 3", "Akkha", "Ba-Ba", "Zebak", "Kephri"],
+    "Wilderness": ["Callisto", "Vet'ion#Normal", "Venenatis", "Chaos Elemental", "Artio", "Calvar'ion", "Spindel"]
+  },
+  "styles": {
+    "Kree'arra": ["ranged", "magic"],
+    "Zulrah": ["ranged", "magic"],
+    "Vespula": ["ranged", "magic"],
+    "Xarpus": ["ranged", "magic"],
+    "Zebak": ["ranged", "magic"],
+    "Kephri": ["ranged", "magic"],
+    "Vasa Nistirio": ["ranged", "magic"]
+  }
 }

@@ -48,8 +48,8 @@ public interface GearAdvisorConfig extends Config
 	@ConfigItem(
 		keyName = "budget",
 		name = "Budget (main)",
-		description = "Only list upgrades whose net cost (after selling what they replace) fits this many coins. 0 = no"
-			+ " limit.",
+		description = "Only list upgrades whose cost, less what selling the gear they replace brings in, fits this many"
+			+ " coins. 0 = no limit. The panel also marks what your cash and sales can't cover yet.",
 		position = 11,
 		section = UPGRADES
 	)
@@ -127,5 +127,31 @@ public interface GearAdvisorConfig extends Config
 	default boolean precisePrices()
 	{
 		return false;
+	}
+
+	// The Upgrades tab's filters, set from the panel (not shown in the settings).
+
+	@ConfigItem(keyName = "focusView", name = "", description = "", hidden = true)
+	default String focusView()
+	{
+		return "OVERALL";
+	}
+
+	@ConfigItem(keyName = "focusTarget", name = "", description = "", hidden = true)
+	default String focusTarget()
+	{
+		return "ANY";
+	}
+
+	@ConfigItem(keyName = "focusWeapon", name = "", description = "", hidden = true)
+	default String focusWeapon()
+	{
+		return "ANY";
+	}
+
+	@ConfigItem(keyName = "focusSkill", name = "", description = "", hidden = true)
+	default String focusSkill()
+	{
+		return "";
 	}
 }

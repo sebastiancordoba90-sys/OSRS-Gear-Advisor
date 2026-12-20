@@ -19,8 +19,8 @@ Then open the Gear Advisor panel from the sidebar.
 
 | Tab | What it shows |
 |---|---|
-| **Upgrades** | Your best setup for melee, ranged and magic with its average DPS, then the best upgrades per combat style and per skill. Each comes with its whole path, e.g. *Sell 500 × Rune arrow +147k · Buy 500 × Amethyst arrow −1,000 · Profit +146k*, or for an ironman *Kill Smoke devil ×512 (1/512 drop) ≈ 7.4 h*. |
-| **Sell** (*Clear out* for ironmen) | Gear made redundant by better gear you own, why, and how to get rid of it (GE, alch, shop, group storage, drop). **Keep** takes an item off the list for good. |
+| **Upgrades** | Pick what to see. **Overall** lists the best next upgrade for each combat style and each skill you train, affordable ones first. **Melee**, **Ranged** and **Magic** (each filtered by weapon type: stab/slash/crush, bows/crossbows/thrown, spells/powered staves; and by target: any monster, bosses, non-boss) show your best setup, then slot by slot *Head · now Neitiznot faceguard → Oathplate helm +1.3% melee DPS · Costs 74.0m · Affordable if you sell from this slot*. Each slot lists every step above what you wear, so you can skip ahead, stars the best value you can afford, and says what you can sell from that slot to pay for it (*Dismantle Neitiznot faceguard and sell the Helm of Neitiznot + Basilisk jaw +25.5m*). **Skilling** does the same for tools and outfits, per skill. Ironmen see hours instead: *Kill Smoke devil ×512 (1/512 drop) ≈ 7.4 h*. |
+| **Sell** (*Clear out* for ironmen) | Gear outdone by better gear you own, most valuable first, why, and what it brings in (GE after tax; untradeables that can be dismantled are, and their parts sold; else alch). **Keep** takes an item off the list for good. |
 | **Unlocks** | Upgrades bought with points or earned in minigames, and untradeable ones, with what they need. |
 | **Gear** | Everything you own, by slot, with its place on the progression (*Melee (slash) · Weapon · Mid 19/25*). |
 
@@ -30,7 +30,8 @@ corner on items you could get rid of.
 ### Settings
 
 - **Account mode:** detected from the game; pick one to plan as another mode.
-- **Budget (main)** and **Time limit (ironman):** only list upgrades that fit.
+- **Budget (main)** and **Time limit (ironman):** only list upgrades that fit. (The panel separately marks what your
+  cash, counting coins and platinum tokens, and the slot's sales can't cover yet.)
 - **Items to keep:** never suggested for sale (the Keep button adds to it).
 - **Bank marks:** tier letters and sale marks, each on or off.
 - **Live buy/sell prices** (off by default): uses the Wiki's live instant-buy and instant-sell prices and daily volume
@@ -40,13 +41,16 @@ corner on items you could get rid of.
 ### How the numbers are worked out
 
 - **DPS** uses the formulas of the OSRS Wiki DPS calculator, with your real levels, the best potion and the best prayer
-  you've unlocked, averaged over six reference monsters. It matches 22 cases from the calculator's own test suite
+  you've unlocked, averaged over six reference monsters (or, when you filter by target, over the bosses or the
+  non-boss monsters the style can hit: no melee against Zulrah). It matches 22 cases from the calculator's own test suite
   exactly. Special attacks, slayer helm and salve, set effects other than void, and target-specific weapons (dragon
   hunter, demonbane, …) are not modelled yet: those items count by their stats.
-- **Mains** pay in coins: the cheapest of the GE, a shop, or buying the missing part and making it, minus what the
-  upgrade lets you sell (after GE tax).
+- **Mains** pay in coins: the GE price, or a shop when that's cheaper. Parts and making it only when the item itself
+  can't be bought; this is a progression plan, not a crafting margin. "Best value" is gain per million gp after what
+  the replaced gear sells for, plus a million, so a tiny cheap gain doesn't outrank a real upgrade.
 - **Ironmen** pay in time: expected kills for the drop × time per kill with your best gear, shops, or recipes.
-- **Skilling:** tools by the best one you can use; skilling outfits by their XP bonus.
+- **Skilling:** every tool tier above your best tool for the skill; skilling outfits by their XP bonus. Overall counts
+  a tool tier as 5% and outfit XP as its percentage.
 
 ## For developers
 

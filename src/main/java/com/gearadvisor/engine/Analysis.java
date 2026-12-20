@@ -2,6 +2,7 @@ package com.gearadvisor.engine;
 
 import com.gearadvisor.data.GearItem;
 import com.gearadvisor.data.Slot;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -23,10 +24,32 @@ public final class Analysis
 	 * no known cost. Empty while levels are unknown.
 	 */
 	public final Map<String, List<Upgrade>> upgrades;
+	/**
+	 * Per group, one track per slot: the rungs above what you use there, cheapest first, up to the best you can wear;
+	 * tracks ordered by their pick (affordable first, then bang for buck).
+	 */
+	public final Map<String, List<Track>> tracks;
+	/** The pick of every group, best first: what to do next, whatever it's for. */
+	public final List<Upgrade> overall;
+	/** Coins and platinum tokens you hold (bank, inventory, looting bag), in coins. */
+	public final long cash;
+	public final Focus focus;
 
 	Analysis(PlayerState player, Map<Slot, List<Owned>> gear, List<Suggestion> redundant, List<Suggestion> kept,
 		List<Setup> setups, Map<String, List<Upgrade>> upgrades)
 	{
+		this(player, gear, redundant, kept, setups, upgrades, Collections.emptyMap(), Collections.emptyList(), 0,
+			Focus.OVERALL);
+	}
+
+	Analysis(PlayerState player, Map<Slot, List<Owned>> gear, List<Suggestion> redundant, List<Suggestion> kept,
+		List<Setup> setups, Map<String, List<Upgrade>> upgrades, Map<String, List<Track>> tracks, List<Upgrade> overall,
+		long cash, Focus focus)
+	{
+		this.tracks = tracks;
+		this.overall = overall;
+		this.cash = cash;
+		this.focus = focus;
 		this.player = player;
 		this.gear = gear;
 		this.redundant = redundant;
@@ -49,6 +72,35 @@ public final class Analysis
 			this.dps = dps;
 			this.items = items;
 			this.prayer = prayer;
+		}
+	}
+
+	/**
+	 * One slot's progression: "Head, now Neitiznot faceguard: Serpentine helm → Oathplate helm". Each rung does more than
+	 * the one before and costs more; skip ahead as far as you like. The pick is the best bang for buck you can afford
+	 * (else the cheapest rung).
+	 */
+	public static final class Track
+	{
+		public final String group;
+		public final String slot;
+		public final List<GearItem> from;
+		public final List<Upgrade> rungs;
+		public final Upgrade pick;
+
+		Track(String group, String slot, List<GearItem> from, List<Upgrade> rungs, Upgrade pick)
+		{
+			this.group = group;
+			this.slot = slot;
+			this.from = from;
+			this.rungs = rungs;
+			this.pick = pick;
+		}
+
+		@Override
+		public String toString()
+		{
+			return group + " · " + slot + " (now " + from + "): " + rungs;
 		}
 	}
 
@@ -83,10 +135,19 @@ public final class Analysis
 		public final List<Purpose> purposes;
 		public final Disposal disposal;   // null for kept items
 		public final String keptBecause;  // null for redundant items
+		/** How to get rid of it and what that brings in (redundant items once prices are in; else null). */
+		public final Upgrade.Step worth;
 
 		Suggestion(GearItem item, long quantity, List<GearItem> beatenBy, List<Purpose> purposes, Disposal disposal,
 			String keptBecause)
 		{
+			this(item, quantity, beatenBy, purposes, disposal, keptBecause, null);
+		}
+
+		Suggestion(GearItem item, long quantity, List<GearItem> beatenBy, List<Purpose> purposes, Disposal disposal,
+			String keptBecause, Upgrade.Step worth)
+		{
+			this.worth = worth;
 			this.item = item;
 			this.quantity = quantity;
 			this.beatenBy = beatenBy;

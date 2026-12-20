@@ -97,6 +97,23 @@ class WikiClient(
         return out
     }
 
+    /** Titles of every main-namespace page matching a Wiki search (CirrusSearch syntax), 500 per request. */
+    fun searchTitles(query: String): Set<String> {
+        val out = LinkedHashSet<String>()
+        var offset = 0
+        while (true) {
+            val body = get(
+                mapOf(
+                    "action" to "query", "format" to "json", "formatversion" to "2", "list" to "search", "srsearch" to query,
+                    "srnamespace" to "0", "srlimit" to "500", "srprop" to "", "sroffset" to offset.toString(),
+                )
+            )
+            val root = Json.parseToJsonElement(body).jsonObject
+            root["query"]?.jsonObject?.get("search")?.jsonArray?.forEach { r -> r.jsonObject.text("title")?.let(out::add) }
+            offset = root["continue"]?.jsonObject?.text("sroffset")?.toIntOrNull() ?: return out
+        }
+    }
+
     /** The full wikitext of one page, or null when it does not exist. */
     fun wikitext(title: String): String? {
         val body = get(mapOf("action" to "parse", "format" to "json", "formatversion" to "2", "prop" to "wikitext", "page" to title))

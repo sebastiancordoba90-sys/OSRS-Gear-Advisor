@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import org.junit.BeforeClass;
@@ -41,29 +43,157 @@ public class UpgradesTest
 		Prices p = prices("Rune arrow", 300, "Amethyst arrow", 1);
 		Analysis a = analyse(AccountType.MAIN, levels(75), p, new String[]{"Magic shortbow", "Rune arrow"},
 			new int[]{1, 500});
-		Upgrade u = find(a, "Ranged", "Amethyst arrow");
+		Upgrade u = rung(a, "Ranged", "Amethyst arrow");
 		long sold = 500L * (300 - Prices.tax(300));   // 2% tax per arrow: 6 gp
 		assertEquals(500L * 294, sold);
 		assertStep(u, Kind.SELL, "500 × Rune arrow", sold);
 		assertStep(u, Kind.BUY, "500 × Amethyst arrow", -500L);
 		assertEquals(500L - sold, u.netGp);
+		assertEquals(500L, u.price);
 		assertTrue(u.gain > 0);
-		assertTrue(u.costLabel(), u.costLabel().startsWith("Profit"));
+		assertEquals("Costs 500", u.costLabel());
 	}
 
 	@Test
-	public void mainBuysTheMissingPartAndMakesTheUpgradeWhenThatIsCheaper()
+	public void mainBuysTheFinishedItemRatherThanItsParts()
 	{
-		// the Avernic defender has no GE price (untradeable); its hilt does (priced low so it ranks), and you own the
-		// Dragon defender it's made from
-		Prices p = prices("Avernic defender hilt", 5);
-		Analysis a = analyse(AccountType.MAIN, levels(75), p, new String[]{"Abyssal whip", "Dragon defender"},
+		// 9 infernal plates cost a little less than the helm: a main still just buys the helm
+		Prices p = prices("Oathplate helm", 74_000_000, "Infernal plate", 8_000_000);
+		Analysis a = analyse(AccountType.MAIN, levels(99), p, new String[]{"Abyssal whip", "Neitiznot faceguard"},
 			new int[]{1, 1});
-		Upgrade u = find(a, "Melee", "Avernic defender");
-		assertStep(u, Kind.BUY, "Avernic defender hilt", -5);
-		Step make = step(u, Kind.MAKE);
-		assertTrue(make.what, make.what.contains("from your Dragon defender"));
-		assertEquals(5 - received(u), u.netGp);
+		Upgrade u = rung(a, "Melee", "Oathplate helm");
+		assertEquals(u.steps.toString(), 1, u.steps.size());
+		assertStep(u, Kind.BUY, "Oathplate helm", -74_000_000L);
+		assertEquals(74_000_000L, u.price);
+	}
+
+	@Test
+	public void theGearAnUpgradeReplacesIsSoldForItsSlotDismantledWhenUntradeable()
+	{
+		// the faceguard keeps a prayer bonus, but the helm takes its place in your melee set: dismantle it, sell the parts
+		Prices p = prices("Oathplate helm", 74_000_000, "Basilisk jaw", 26_000_000, "Helm of Neitiznot", 50_000);
+		Analysis a = analyse(AccountType.MAIN, levels(99), p, new String[]{"Abyssal whip", "Neitiznot faceguard"},
+			new int[]{1, 1});
+		Upgrade u = rung(a, "Melee", "Oathplate helm");
+		assertEquals("Neitiznot faceguard", u.from.get(0).name);
+		long parts = (26_000_000 - Prices.tax(26_000_000)) + (50_000 - Prices.tax(50_000));
+		Step sale = null;
+		for (Step s : u.sales)
+		{
+			if (s.what.startsWith("Neitiznot faceguard"))
+			{
+				sale = s;
+			}
+		}
+		assertNotNull("faceguard among the sales: " + u.sales, sale);
+		assertEquals(Kind.DISMANTLE, sale.kind);
+		assertEquals(parts, sale.gp);
+		assertTrue(sale.what, sale.what.contains("Basilisk jaw"));
+	}
+
+	@Test
+	public void affordabilityCountsYourCashThenWhatTheSlotCanSell()
+	{
+		Prices p = prices("Oathplate helm", 74_000_000, "Basilisk jaw", 26_000_000, "Helm of Neitiznot", 50_000);
+		String[] bank = {"Abyssal whip", "Neitiznot faceguard", "Coins"};
+		Upgrade rich = rung(analyseCash(p, bank, 80_000_000), "Melee", "Oathplate helm");
+		Upgrade selling = rung(analyseCash(p, bank, 50_000_000), "Melee", "Oathplate helm");
+		Upgrade poor = rung(analyseCash(p, bank, 1_000_000), "Melee", "Oathplate helm");
+		assertEquals(Upgrade.Afford.NOW, rich.afford);
+		assertEquals(Upgrade.Afford.WITH_SALES, selling.afford);
+		assertEquals(Upgrade.Afford.SHORT, poor.afford);
+		assertEquals(74_000_000L - 1_000_000 - poor.salesGp(), poor.shortfall);
+		assertTrue(poor.affordLabel(), poor.affordLabel().startsWith("Short"));
+	}
+
+	@Test
+	public void aTrackClimbsAndItsPickIsTheBestValueYouCanAfford()
+	{
+		Prices p = prices();
+		Analysis a = analyseCash(p, new String[]{"Abyssal whip", "Coins"}, 2_000_000);
+		assertFalse(a.tracks.get("Melee").isEmpty());
+		for (Analysis.Track t : a.tracks.get("Melee"))
+		{
+			for (int i = 1; i < t.rungs.size(); i++)
+			{
+				Upgrade lo = t.rungs.get(i - 1), hi = t.rungs.get(i);
+				assertTrue(t + ": each rung does more", hi.gain > lo.gain);
+				assertTrue(t + ": and costs at least as much", hi.netGp >= lo.netGp);
+			}
+			assertTrue(t.rungs.contains(t.pick));
+			for (Upgrade u : t.rungs)
+			{
+				if (u.afford != Upgrade.Afford.SHORT && t.pick.afford != Upgrade.Afford.SHORT)
+				{
+					assertTrue(t + ": the pick scores best of what you can afford", u.score <= t.pick.score);
+				}
+				assertEquals(t.slot, u.slot);
+			}
+		}
+	}
+
+	@Test
+	public void overallTakesEachGroupsPickAffordableFirst()
+	{
+		Analysis a = analyseCash(prices(), new String[]{"Abyssal whip", "Magic shortbow", "Rune arrow", "Rune pickaxe",
+			"Coins"}, 500_000);
+		assertFalse(a.overall.isEmpty());
+		boolean shortSeen = false;
+		Set<String> groups = new HashSet<>();
+		for (Upgrade u : a.overall)
+		{
+			assertTrue("one pick per group: " + a.overall, groups.add(u.group));
+			assertFalse("affordable picks come first: " + a.overall, shortSeen && u.afford != Upgrade.Afford.SHORT);
+			shortSeen |= u.afford == Upgrade.Afford.SHORT;
+			assertTrue("a skill you have no tool for stays out of Overall: " + u, !u.group.equals("Fishing"));
+		}
+		assertEquals(500_000L, a.cash);
+	}
+
+	@Test
+	public void bossesLeaveOutWhatMeleeCantReachAndAWeaponTypeNarrowsTheSet()
+	{
+		Prices p = prices();
+		String[] bank = {"Abyssal whip", "Dragon dagger"};
+		Analysis any = engine.analyse(player(AccountType.MAIN), ids(bank), new int[]{1, 1}, Collections.emptySet(), p,
+			Limits.NONE, Focus.OVERALL);
+		Analysis stab = engine.analyse(player(AccountType.MAIN), ids(bank), new int[]{1, 1}, Collections.emptySet(), p,
+			Limits.NONE, new Focus(Focus.View.MELEE, Focus.Target.BOSSES, Focus.Weapon.STAB, null));
+		assertTrue(any.setups.get(0).items.stream().anyMatch(g -> g.name.equals("Abyssal whip")));
+		// the whip has no stab attack: with stab only, the dagger is the weapon
+		assertTrue(stab.setups.get(0).items.stream().anyMatch(g -> g.name.equals("Dragon dagger")));
+		assertFalse(stab.setups.get(0).items.stream().anyMatch(g -> g.name.equals("Abyssal whip")));
+		assertTrue(stab.setups.get(0).dps > 0);
+		Focus f = Focus.parse("MELEE", "BOSSES", "BOWS", "Mining");   // a ranged weapon type can't narrow melee
+		assertEquals(Focus.Weapon.ANY, f.weapon);
+		assertEquals(null, f.skill);
+		assertEquals(Focus.View.OVERALL, Focus.parse("nonsense", null, null, null).view);
+	}
+
+	@Test
+	public void theSellListIsWorthOrderedAndDismantlesUntradeables()
+	{
+		// the ornamented scimitar is untradeable: dismantled, its scimitar and kit sell
+		Prices p = prices("Dragon scimitar", 100_000, "Dragon scimitar ornament kit", 2_000_000);
+		Analysis a = analyse(AccountType.MAIN, levels(99), p, new String[]{"Dragon scimitar (or)", "Abyssal tentacle",
+			"Rune scimitar", "Berserker helm", "Neitiznot faceguard"}, new int[]{1, 1, 1, 1, 1});
+		long last = Long.MAX_VALUE;
+		Analysis.Suggestion or = null;
+		for (Analysis.Suggestion s : a.redundant)
+		{
+			assertNotNull(s.worth);
+			assertTrue("most valuable first: " + a.redundant, s.worth.gp <= last);
+			last = s.worth.gp;
+			if (s.item.name.equals("Dragon scimitar (or)"))
+			{
+				or = s;
+			}
+		}
+		assertNotNull("the tentacle outdoes the scimitar: " + a.redundant, or);
+		assertEquals(Kind.DISMANTLE, or.worth.kind);
+		assertEquals(Disposal.DISMANTLE_SELL, or.disposal);
+		assertEquals((100_000 - Prices.tax(100_000)) + (2_000_000 - Prices.tax(2_000_000)), or.worth.gp);
+		assertEquals("Dragon scimitar (or)", a.redundant.get(0).item.name);
 	}
 
 	@Test
@@ -89,7 +219,10 @@ public class UpgradesTest
 						assertTrue(s.hours > 0);
 						assertEquals(s.hours, u.hours, 1e-9);
 						assertEquals(Long.MIN_VALUE, u.netGp);   // no coins involved
-						assertEquals(u.gain / (u.hours + 0.05), u.score, 1e-12);
+						if (u.group.equals("Melee") || u.group.equals("Ranged") || u.group.equals("Magic"))
+						{   // tools and outfits score on the Overall scale (a tier counts 5%)
+							assertEquals(u.gain / (u.hours + 0.05), u.score, 1e-12);
+						}
 					}
 				}
 			}
@@ -163,18 +296,16 @@ public class UpgradesTest
 	@Test
 	public void itemsThatDoExactlyTheSameAppearOnce()
 	{
-		Prices p = prices("Amulet of strength", 2, "Strength amulet (t)", 1);   // cheap enough to rank first
+		// the same stats: the dearer one never makes a track (it does no more than a cheaper rung)
+		Prices p = prices("Amulet of strength", 2, "Strength amulet (t)", 1);
 		Analysis a = analyse(AccountType.MAIN, levels(75), p, new String[]{"Abyssal whip"}, new int[]{1});
-		int strength = 0;
-		for (Upgrade u : a.upgrades.get("Melee"))
+		for (Analysis.Track t : a.tracks.get("Melee"))
 		{
-			if (u.target.name.equals("Amulet of strength") || u.target.name.equals("Strength amulet (t)"))
+			for (Upgrade u : t.rungs)
 			{
-				strength++;
-				assertEquals("the cheaper of the two", "Strength amulet (t)", u.target.name);
+				assertFalse(t.toString(), u.target.name.equals("Amulet of strength"));
 			}
 		}
-		assertEquals(1, strength);
 	}
 
 	@Test
@@ -319,6 +450,41 @@ public class UpgradesTest
 		return t[t.length / 2] / 1e6;
 	}
 
+	private static PlayerState player(AccountType mode)
+	{
+		return new PlayerState(mode, levels(99), Combat.PIETY | Combat.RIGOUR | Combat.AUGURY);
+	}
+
+	/** A main at 99s holding this many coins (the bank's "Coins" entry). */
+	private static Analysis analyseCash(Prices p, String[] bank, int coins)
+	{
+		int[] ids = new int[bank.length], q = new int[bank.length];
+		for (int i = 0; i < bank.length; i++)
+		{
+			ids[i] = bank[i].equals("Coins") ? Engine.COINS : ids(bank[i])[0];
+			q[i] = bank[i].equals("Coins") ? coins : 1;
+		}
+		return engine.analyse(player(AccountType.MAIN), ids, q, Collections.emptySet(), p, Limits.NONE, Focus.OVERALL);
+	}
+
+	/** An upgrade on any of the group's tracks, shown rung or not. */
+	private static Upgrade rung(Analysis a, String group, String target)
+	{
+		StringBuilder sb = new StringBuilder();
+		for (Analysis.Track t : a.tracks.getOrDefault(group, Collections.emptyList()))
+		{
+			for (Upgrade u : t.rungs)
+			{
+				if (u.target.name.equals(target))
+				{
+					return u;
+				}
+			}
+			sb.append("\n  ").append(t);
+		}
+		throw new AssertionError(target + " not on the " + group + " tracks:" + sb);
+	}
+
 	private static Analysis analyse(AccountType mode, int[] lv, Prices p, String[] bank, int[] qty)
 	{
 		return engine.analyse(new PlayerState(mode, lv, Combat.PIETY | Combat.RIGOUR | Combat.AUGURY), ids(bank), qty,
@@ -439,7 +605,9 @@ public class UpgradesTest
 
 	private static void assertStep(Upgrade u, Kind kind, String what, long gp)
 	{
-		for (Step s : u.steps)
+		List<Step> all = new ArrayList<>(u.steps);
+		all.addAll(u.sales);
+		for (Step s : all)
 		{
 			if (s.kind == kind && s.what.startsWith(what))
 			{
@@ -447,13 +615,13 @@ public class UpgradesTest
 				return;
 			}
 		}
-		throw new AssertionError("no " + kind + " " + what + " in " + u.steps);
+		throw new AssertionError("no " + kind + " " + what + " in " + all);
 	}
 
 	private static long received(Upgrade u)
 	{
 		long r = 0;
-		for (Step s : u.steps)
+		for (Step s : u.sales)
 		{
 			if (s.gp > 0)
 			{

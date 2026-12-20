@@ -2,11 +2,13 @@ package com.gearadvisor.ui;
 
 import com.gearadvisor.data.GearItem;
 import com.gearadvisor.engine.Analysis;
+import com.gearadvisor.engine.Focus;
 import com.gearadvisor.engine.Upgrade;
 import java.awt.BorderLayout;
 import java.awt.Font;
 import java.awt.GridLayout;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -14,6 +16,7 @@ import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -25,8 +28,10 @@ import net.runelite.client.ui.components.materialtabs.MaterialTabGroup;
 /**
  * The side panel, in four tabs:
  * <ul>
- * <li><b>Upgrades</b>: your best setup per combat style, then the best upgrades per style and skill with their full
- * path and cost, within your budget or time limit.</li>
+ * <li><b>Upgrades</b>: what to show (Overall, Melee, Ranged, Magic, Skilling) and its filters (weapon type and target
+ * for a combat style, a skill for skilling). Overall lists the best next upgrade per style and skill in priority order;
+ * the others show, slot by slot, what you use now and every step above it with its cost, what you can sell from that
+ * slot to pay for it, and whether your cash covers it.</li>
  * <li><b>Sell</b> ("Clear out" for ironmen): gear made redundant by better gear you own, with a Keep button, and your
  * keep-list.</li>
  * <li><b>Unlocks</b>: upgrades with no coin or time cost to rank (point shops, minigames, untradeable recipes), with
@@ -39,6 +44,7 @@ public final class GearPanel extends PluginPanel
 {
 	private static final String GREY = "#9a9a9a";
 	private static final String GAIN = "#7fc97f";
+	private static final String OK = "#7fc97f", MAYBE = "#e0b040", NO = "#e06666";
 
 	private final JLabel status = new JLabel("Open your bank to scan your gear.");
 	private final JPanel gear = column(), upgrades = column(), sell = column(), unlocks = column();
@@ -46,6 +52,13 @@ public final class GearPanel extends PluginPanel
 	private Consumer<String> onKeep = n -> { };
 	private Consumer<String> onUnkeep = n -> { };
 	private Consumer<Boolean> onVisible = v -> { };
+	private Consumer<Focus> onFocus = f -> { };
+	private final JComboBox<Focus.View> view = new JComboBox<>(Focus.View.values());
+	private final JComboBox<Focus.Weapon> weapon = new JComboBox<>();
+	private final JComboBox<Focus.Target> target = new JComboBox<>(Focus.Target.values());
+	private final JComboBox<String> skill = new JComboBox<>();
+	private final JPanel filters = new JPanel(new GridLayout(0, 1, 0, 2));
+	private boolean syncing;   // filling the boxes from an analysis: not a choice of yours
 
 	public GearPanel()
 	{
@@ -57,7 +70,23 @@ public final class GearPanel extends PluginPanel
 		MaterialTabGroup tabs = new MaterialTabGroup(display);
 		tabs.setLayout(new GridLayout(1, 4, 2, 0));
 		tabs.setAlignmentX(LEFT_ALIGNMENT);
-		MaterialTab upgradesTab = new MaterialTab("Upgrades", tabs, upgrades);
+		JPanel upgradesPage = column();
+		filters.setOpaque(false);
+		filters.setAlignmentX(LEFT_ALIGNMENT);
+		filters.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
+		upgrades.setAlignmentX(LEFT_ALIGNMENT);
+		upgradesPage.add(filters);
+		upgradesPage.add(upgrades);
+		for (JComboBox<?> box : new JComboBox<?>[]{view, weapon, target, skill})
+		{
+			box.setFocusable(false);
+			box.addActionListener(e -> chosen());
+		}
+		view.setToolTipText("What to show: the best next step overall, one combat style, or skilling");
+		weapon.setToolTipText("Only weapons of this type (the rest of the set follows)");
+		target.setToolTipText("The monsters DPS is judged against");
+		skill.setToolTipText("One skill, or every skill");
+		MaterialTab upgradesTab = new MaterialTab("Upgrades", tabs, upgradesPage);
 		sellTab = new MaterialTab("Sell", tabs, sell);
 		tabs.addTab(upgradesTab);
 		tabs.addTab(sellTab);
@@ -69,12 +98,89 @@ public final class GearPanel extends PluginPanel
 		add(display);
 	}
 
-	/** keep: an item's name to add to the keep-list; unkeep: one to take off it; visible: the panel opened or closed. */
-	public void setListeners(Consumer<String> keep, Consumer<String> unkeep, Consumer<Boolean> visible)
+	/**
+	 * keep: an item's name to add to the keep-list; unkeep: one to take off it; focus: the Upgrades filters changed;
+	 * visible: the panel opened or closed.
+	 */
+	public void setListeners(Consumer<String> keep, Consumer<String> unkeep, Consumer<Focus> focus,
+		Consumer<Boolean> visible)
 	{
 		onKeep = keep;
 		onUnkeep = unkeep;
+		onFocus = focus;
 		onVisible = visible;
+	}
+
+	/** A filter box changed: the dependent boxes follow the view, then the plugin runs the analysis again. */
+	private void chosen()
+	{
+		if (syncing)
+		{
+			return;
+		}
+		Focus.View v = (Focus.View) view.getSelectedItem();
+		Focus.Weapon w = (Focus.Weapon) weapon.getSelectedItem();
+		Focus.Target t = (Focus.Target) target.getSelectedItem();
+		Object sk = skill.getSelectedItem();
+		Focus f = new Focus(v, t, w, sk == null || skill.getSelectedIndex() == 0 ? null : sk.toString());
+		layoutFilters(f, null);
+		onFocus.accept(f);
+	}
+
+	/** Shows the boxes this view uses, with the weapon types of its style; skills are refilled when given. */
+	private void layoutFilters(Focus f, List<String> skills)
+	{
+		syncing = true;
+		try
+		{
+			view.setSelectedItem(f.view);
+			weapon.removeAllItems();
+			weapon.addItem(Focus.Weapon.ANY);
+			for (Focus.Weapon w : Focus.Weapon.values())
+			{
+				if (w.view == f.view)
+				{
+					weapon.addItem(w);
+				}
+			}
+			weapon.setSelectedItem(f.weapon);
+			target.setSelectedItem(f.target);
+			if (skills != null)
+			{
+				skill.removeAllItems();
+				skill.addItem("Every skill");
+				skills.forEach(skill::addItem);
+			}
+			skill.setSelectedItem(f.skill == null ? "Every skill" : f.skill);
+			filters.removeAll();
+			filters.add(labelled("Show", view));
+			if (f.view.combat())
+			{
+				filters.add(labelled("Weapon", weapon));
+				filters.add(labelled("Against", target));
+			}
+			else if (f.view == Focus.View.SKILLING)
+			{
+				filters.add(labelled("Skill", skill));
+			}
+			filters.revalidate();
+			filters.repaint();
+		}
+		finally
+		{
+			syncing = false;
+		}
+	}
+
+	private static JPanel labelled(String text, JComponent box)
+	{
+		JPanel p = new JPanel(new BorderLayout(6, 0));
+		p.setOpaque(false);
+		JLabel l = new JLabel(text);
+		l.setPreferredSize(new java.awt.Dimension(52, l.getPreferredSize().height));
+		p.add(l, BorderLayout.WEST);
+		p.add(box, BorderLayout.CENTER);
+		return p;
 	}
 
 	@Override
@@ -120,51 +226,186 @@ public final class GearPanel extends PluginPanel
 	private void fillUpgrades(Analysis a, String limits)
 	{
 		upgrades.removeAll();
-		if (!a.setups.isEmpty())
+		List<String> skills = new ArrayList<>();
+		for (String g : a.tracks.keySet())
 		{
-			header(upgrades, "Your best setups");
-			for (Analysis.Setup st : a.setups)
+			if (!combat(g))
 			{
-				StringBuilder items = new StringBuilder();
-				for (GearItem g : st.items)
-				{
-					items.append(items.length() == 0 ? "" : ", ").append(escape(g.name));
-				}
-				row(upgrades, String.format("%s · %.2f DPS", st.style, st.dps), escape(st.prayer)
-						+ (items.length() == 0 ? "" : "<br>" + items),
-					"Average DPS over the reference monsters, with your best potion and prayer", null, null);
+				skills.add(g);
 			}
 		}
-		if (limits != null)
+		layoutFilters(a.focus, skills);
+		if (!a.player.levelsKnown())
 		{
-			note(upgrades, limits + " (change it in the settings)");
+			note(upgrades, "Waiting for your levels.");
+			return;
+		}
+		boolean iron = a.player.account.ironman();
+		note(upgrades, "Cash " + gp(a.cash) + " (coins and platinum you hold)" + (limits != null ? " · " + limits
+			+ " (settings)" : ""));
+		Focus.View v = a.focus.view;
+		if (v == Focus.View.OVERALL)
+		{
+			setups(a, null);
+			header(upgrades, "Next upgrades, in priority order");
+			if (a.overall.isEmpty())
+			{
+				note(upgrades, "Nothing with a known cost fits right now. See Unlocks.");
+			}
+			int n = 1;
+			for (Upgrade u : a.overall)
+			{
+				row(upgrades, n++ + ". " + escape(u.group + " · " + u.slot) + ": " + escape(u.target.name) + " <font color='"
+					+ GAIN + "'>" + escape(u.gainLabel) + "</font>", details(u, true, iron), tooltip(u.target), null, null);
+			}
+			return;
+		}
+		if (v.combat())
+		{
+			setups(a, v.label);
+			tracks(a.tracks.getOrDefault(v.label, Collections.emptyList()), iron, false);
+			return;
 		}
 		boolean any = false;
-		for (Map.Entry<String, List<Upgrade>> e : a.upgrades.entrySet())
+		for (Map.Entry<String, List<Analysis.Track>> e : a.tracks.entrySet())
 		{
-			List<Upgrade> ranked = new ArrayList<>();
-			for (Upgrade u : e.getValue())
-			{
-				if (u.score >= 0)
-				{
-					ranked.add(u);
-				}
-			}
-			if (ranked.isEmpty())
+			if (combat(e.getKey()) || (a.focus.skill != null && !a.focus.skill.equals(e.getKey()))
+				|| e.getValue().isEmpty())
 			{
 				continue;
 			}
 			any = true;
 			header(upgrades, e.getKey());
-			for (Upgrade u : ranked)
-			{
-				upgradeRow(upgrades, u);
-			}
+			tracks(e.getValue(), iron, true);
 		}
-		if (!any && a.player.levelsKnown())
+		if (!any)
+		{
+			note(upgrades, "No skilling upgrade fits right now.");
+		}
+	}
+
+	private static boolean combat(String group)
+	{
+		return group.equals("Melee") || group.equals("Ranged") || group.equals("Magic");
+	}
+
+	/** Your best set for one style (or all three), with its DPS against the monsters your filters pick. */
+	private void setups(Analysis a, String style)
+	{
+		if (a.setups.isEmpty())
+		{
+			return;
+		}
+		header(upgrades, style == null ? "Your best setups" : "Your best " + style.toLowerCase() + " setup");
+		for (Analysis.Setup st : a.setups)
+		{
+			if (style != null && !st.style.equals(style))
+			{
+				continue;
+			}
+			StringBuilder items = new StringBuilder();
+			for (GearItem g : st.items)
+			{
+				items.append(items.length() == 0 ? "" : ", ").append(escape(g.name));
+			}
+			row(upgrades, String.format("%s · %.2f DPS", st.style, st.dps), escape(st.prayer)
+					+ (items.length() == 0 ? "" : "<br>" + items),
+				"Average DPS against the monsters your filters pick, with your best potion and prayer", null, null);
+		}
+	}
+
+	/**
+	 * Slot by slot: what you use now, then every step above it (cheapest first; each does more than the last). The
+	 * best value you can afford is starred. What you can sell from the slot is listed once, under the steps.
+	 */
+	private void tracks(List<Analysis.Track> tracks, boolean iron, boolean small)
+	{
+		if (tracks.isEmpty())
 		{
 			note(upgrades, "No upgrade with a known cost fits right now. See Unlocks for the rest.");
+			return;
 		}
+		for (Analysis.Track t : tracks)
+		{
+			String now = t.from.isEmpty() ? "nothing yet" : names(t.from);
+			JLabel h = new JLabel("<html><b>" + escape(t.slot) + "</b> <font color='" + GREY + "'>· now " + escape(now)
+				+ "</font></html>");
+			h.setBorder(BorderFactory.createEmptyBorder(small ? 4 : 8, 0, 1, 0));
+			h.setAlignmentX(LEFT_ALIGNMENT);
+			upgrades.add(h);
+			for (Upgrade u : t.rungs)
+			{
+				boolean pick = u == t.pick;
+				row(upgrades, "&nbsp;→ " + escape(u.target.name) + " <font color='" + GAIN + "'>" + escape(u.gainLabel)
+						+ "</font>" + (pick ? " <font color='" + MAYBE + "'>★ best value</font>" : ""),
+					"&nbsp;&nbsp;&nbsp;" + details(u, false, iron), tooltip(u.target), null, null);
+			}
+			String sales = sales(t.pick);
+			if (!sales.isEmpty())
+			{
+				row(upgrades, "&nbsp;<font color='" + GREY + "'>You can sell for this slot:</font>", sales, null, null,
+					null);
+			}
+		}
+	}
+
+	/** Cost and whether you can afford it; how to get it when it's more than a purchase; with sales, what to sell. */
+	private String details(Upgrade u, boolean withSales, boolean iron)
+	{
+		StringBuilder d = new StringBuilder();
+		if (!u.from.isEmpty() && withSales)
+		{
+			d.append("Replaces ").append(escape(names(u.from))).append("<br>");
+		}
+		d.append(escape(u.costLabel()));
+		if (u.price != Long.MIN_VALUE && u.price > 0)
+		{
+			String color = u.afford == Upgrade.Afford.NOW ? OK : u.afford == Upgrade.Afford.WITH_SALES ? MAYBE : NO;
+			d.append(" · <font color='").append(color).append("'>").append(escape(u.affordLabel())).append("</font>");
+		}
+		boolean plainBuy = u.steps.size() == 1 && u.steps.get(0).kind == Upgrade.Kind.BUY;
+		if (!plainBuy)
+		{
+			for (Upgrade.Step step : u.steps)
+			{
+				d.append("<br>· ").append(escape(step.toString()));
+			}
+		}
+		if (withSales)
+		{
+			String s = sales(u);
+			if (!s.isEmpty())
+			{
+				d.append("<br>You can sell: ").append(s);
+			}
+		}
+		return d.toString();
+	}
+
+	private static String sales(Upgrade u)
+	{
+		StringBuilder s = new StringBuilder();
+		for (Upgrade.Step step : u.sales)
+		{
+			s.append(s.length() == 0 ? "" : "<br>").append("· ").append(escape(step.toString()));
+		}
+		return s.toString();
+	}
+
+	private static String names(List<GearItem> items)
+	{
+		StringBuilder b = new StringBuilder();
+		for (GearItem g : items)
+		{
+			b.append(b.length() == 0 ? "" : " + ").append(g.name);
+		}
+		return b.toString();
+	}
+
+	/** "12.3m", "450k", "950". */
+	private static String gp(long v)
+	{
+		return Upgrade.gp(v).substring(1);
 	}
 
 	private void fillSell(Analysis a, Set<String> keepList, boolean iron)
@@ -177,12 +418,20 @@ public final class GearPanel extends PluginPanel
 		}
 		else
 		{
-			header(sell, (iron ? "Could clear out (" : "Could sell (") + a.redundant.size() + ")");
+			long total = 0;
+			for (Analysis.Suggestion s : a.redundant)
+			{
+				total += s.worth == null ? 0 : Math.max(0, s.worth.gp);
+			}
+			header(sell, (iron ? "Could clear out (" : "Could sell (") + a.redundant.size() + ")"
+				+ (total > 0 ? " · about " + gp(total) : ""));
+			note(sell, "Gear you own that better gear you own already outdoes, most valuable first.");
 			for (Analysis.Suggestion s : a.redundant)
 			{
 				String name = s.item.name;
-				row(sell, escape(name) + (s.quantity > 1 ? "  ×" + s.quantity : ""), escape(s.reason()) + ".<br>"
-					+ escape(s.disposal.label), tooltip(s.item), "Keep", () -> onKeep.accept(name));
+				String how = s.worth != null && s.worth.gp > 0 ? escape(s.worth.toString()) : escape(s.disposal.label);
+				row(sell, escape(name) + (s.quantity > 1 ? "  ×" + s.quantity : ""), escape(s.reason()) + ".<br>" + how,
+					tooltip(s.item), "Keep", () -> onKeep.accept(name));
 			}
 		}
 		if (!a.kept.isEmpty())

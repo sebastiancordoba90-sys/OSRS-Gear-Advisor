@@ -18,11 +18,23 @@ data class Monster(
     val lvl: List<Int>,        // defence level, magic level
     val def: List<Int>,        // defence bonuses: stab, slash, crush, magic, light ranged, standard ranged, heavy ranged
     val attr: List<String>? = null,   // demon, dragon, undead, kalphite, ...
-    val ref: Boolean = false,  // one of the general reference monsters DPS is averaged over
+    val ref: Boolean = false,  // one of the General focus monsters
+    val focus: List<String>? = null,  // content focuses DPS is judged against it for: General, Slayer, Bossing, ...
+    val styles: List<String>? = null, // the only styles that can hit it (melee, ranged, magic); null = all
 )
 
 @Serializable
-data class MonsterTable(val reference: List<String>)
+data class MonsterTable(val focus: Map<String, List<String>>, val styles: Map<String, List<String>> = emptyMap()) {
+    /** The General focus: the default reference set. */
+    val reference: List<String> get() = focus["General"].orEmpty().map(::pageOf)
+    /** Every listed page (a "Page#Version" entry counts as its page). */
+    val all: Set<String> get() = focus.values.flatten().map(::pageOf).toSet()
+    /** Page → the version the table asks for ("Verzik Vitur" → "Verzik Vitur#Normal mode, Phase 3"). */
+    val versions: Map<String, String> get() = focus.values.flatten().filter { '#' in it }.associateBy(::pageOf)
+    fun focusOf(page: String): List<String> = focus.filterValues { l -> l.any { pageOf(it) == page } }.keys.toList()
+}
+
+private fun pageOf(entry: String) = entry.substringBefore('#')
 
 val MONSTER_FIELDS = listOf(
     "page_name", "page_name_sub", "default_version", "combat_level", "hitpoints", "defence_level", "magic_level",
@@ -34,16 +46,19 @@ fun loadMonsterTable(dir: Path): MonsterTable =
     Json { ignoreUnknownKeys = true }.decodeFromString(MonsterTable.serializer(), Files.readString(dir.resolve("monsters.json")))
 
 /**
- * One row per wanted page: its default version when the page has several (e.g. a boss with phases), else the first.
+ * One row per wanted page: the version the curated table names ("Verzik Vitur#Normal mode, Phase 3"), else its
+ * default version when the page has several (e.g. a boss with phases), else the first.
  * Rows with no hitpoints are skipped. Ranged defence falls back to the old single bonus when the light/standard/heavy
  * split is missing.
  */
-fun pickMonsters(rows: List<JsonObject>, wanted: Set<String>, reference: Set<String>): List<Monster> {
+fun pickMonsters(rows: List<JsonObject>, wanted: Set<String>, table: MonsterTable): List<Monster> {
     val byPage = rows.groupBy { it.text("page_name") }
     val out = mutableListOf<Monster>()
     for (page in wanted.sorted()) {
         val versions = byPage[page] ?: continue
-        val r = versions.firstOrNull { it.flag("default_version") } ?: versions.first()
+        val asked = table.versions[page]
+        val r = asked?.let { v -> versions.firstOrNull { it.text("page_name_sub") == v } }
+            ?: versions.firstOrNull { it.flag("default_version") } ?: versions.first()
         val hp = r.int("hitpoints")
         if (hp <= 0) continue
         val ranged = r.int("range_defence_bonus")
@@ -57,7 +72,9 @@ fun pickMonsters(rows: List<JsonObject>, wanted: Set<String>, reference: Set<Str
                 split("heavy_range_defence_bonus"),
             ),
             attr = r.list("attribute").map { it.trim().lowercase() }.filter { it.isNotEmpty() }.ifEmpty { null },
-            ref = page in reference,
+            ref = page in table.reference,
+            focus = table.focusOf(page).ifEmpty { null },
+            styles = table.styles[page],
         )
     }
     return out

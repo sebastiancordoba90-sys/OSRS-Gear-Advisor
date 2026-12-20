@@ -16,8 +16,8 @@ public final class Upgrade
 {
 	public enum Kind
 	{
-		SELL("Sell"), ALCH("Alch"), DROP("Drop"), BUY("Buy"), SHOP("Shop"), MAKE("Make"), KILL("Kill"), NEED("Need"),
-		QUEST("Quest");
+		SELL("Sell"), DISMANTLE("Dismantle"), ALCH("Alch"), DROP("Drop"), BUY("Buy"), SHOP("Shop"), MAKE("Make"),
+		KILL("Kill"), NEED("Need"), QUEST("Quest");
 
 		public final String label;
 
@@ -50,18 +50,41 @@ public final class Upgrade
 		}
 	}
 
+	/** Whether your coins cover the price: now, once you sell what this slot no longer needs, or not yet. */
+	public enum Afford
+	{
+		NOW, WITH_SALES, SHORT
+	}
+
 	public final String group;      // "Melee", "Ranged", "Magic", or a skill name
+	public final String slot;       // the track it sits on: "Head", "Weapon", "Pickaxe", "Outfit · Body"
+	public final List<GearItem> from;   // what you use there now (empty when nothing)
 	public final GearItem target;
 	public final double gain;       // combat: DPS fraction (0.118); tools: ladder steps; outfits: XP %
 	public final String gainLabel;  // "+11.8% melee DPS", "+2 tiers", "+0.8% XP"
-	public final List<Step> steps;
-	public final long netGp;        // gp paid minus gp received; Long.MIN_VALUE when the path has no gp price
+	public final List<Step> steps;  // how to get it: buy, shop, make, kill (after any unfinished quests)
+	/**
+	 * What you can sell from this slot to pay for it: the items it replaces, then ones already unused there. Each
+	 * step's gp is what it brings in.
+	 */
+	public final List<Step> sales;
+	public final long price;        // coins to get it (GE, shop or parts); Long.MIN_VALUE when unknown
+	public final long netGp;        // price minus what the items it replaces bring in; Long.MIN_VALUE when unknown
 	public final double hours;      // effort; NaN when unknown
 	public final double score;      // gain per million gp (mains) or per hour (ironmen); -1 when it can't be ranked
+	public final Afford afford;
+	public final long shortfall;    // coins still missing after cash and sales (SHORT only)
 
-	Upgrade(String group, GearItem target, double gain, String gainLabel, List<Step> steps, long netGp, double hours,
-		double score)
+	Upgrade(String group, String slot, List<GearItem> from, GearItem target, double gain, String gainLabel,
+		List<Step> steps, List<Step> sales, long price, long netGp, double hours, double score, Afford afford,
+		long shortfall)
 	{
+		this.slot = slot;
+		this.from = from;
+		this.sales = sales;
+		this.price = price;
+		this.afford = afford;
+		this.shortfall = shortfall;
 		this.group = group;
 		this.target = target;
 		this.gain = gain;
@@ -72,22 +95,43 @@ public final class Upgrade
 		this.score = score;
 	}
 
-	/** "Net cost 1.35m", "≈ 6.8 h", "Free: the sales pay for it", "Cost unknown". */
+	/** Coins the sales of this slot bring in. */
+	public long salesGp()
+	{
+		long gp = 0;
+		for (Step s : sales)
+		{
+			gp += Math.max(0, s.gp);
+		}
+		return gp;
+	}
+
+	/** "Affordable now", "Affordable if you sell the items below", "Short 12.5m". */
+	public String affordLabel()
+	{
+		switch (afford)
+		{
+			case NOW:
+				return "Affordable now";
+			case WITH_SALES:
+				return "Affordable if you sell from this slot";
+			default:
+				return "Short " + gp(shortfall).substring(1) + " after cash and sales";
+		}
+	}
+
+	/** "Costs 1.43m", "Costs 4k · ≈ 2.5 h", "≈ 6.8 h", "Free", "Cost unknown". */
 	public String costLabel()
 	{
-		if (netGp != Long.MIN_VALUE && netGp > 0)
+		if (price != Long.MIN_VALUE && price > 0)
 		{
-			return "Net cost " + gp(netGp).replace("−", "") + (hours > 0 ? " · ≈ " + hours(hours) : "");
+			return "Costs " + gp(price).substring(1) + (hours > 0 ? " · ≈ " + hours(hours) : "");
 		}
-		if (netGp != Long.MIN_VALUE && netGp <= 0)
-		{
-			return netGp < 0 ? "Profit " + gp(-netGp) + ": the sales pay for it" : "Free";
-		}
-		if (!Double.isNaN(hours))
+		if (!Double.isNaN(hours) && hours > 0)
 		{
 			return "≈ " + hours(hours);
 		}
-		return "Cost unknown";
+		return price == 0 ? "Free" : "Cost unknown";
 	}
 
 	@Override
@@ -97,7 +141,7 @@ public final class Upgrade
 	}
 
 	/** "+18.5k", "−1.43m", "+950". */
-	static String gp(long v)
+	public static String gp(long v)
 	{
 		String sign = v < 0 ? "−" : "+";
 		long a = Math.abs(v);

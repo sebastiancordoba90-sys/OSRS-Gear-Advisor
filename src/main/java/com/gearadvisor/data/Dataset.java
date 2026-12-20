@@ -25,7 +25,7 @@ import java.util.Map;
  */
 public final class Dataset
 {
-	public static final int VERSION = 3;
+	public static final int VERSION = 5;
 	private static final String RESOURCE = "/com/gearadvisor/dataset.json";
 	static final byte[] NO_BYTES = new byte[0];
 	static final short[] NO_SHORTS = new short[0];
@@ -38,6 +38,7 @@ public final class Dataset
 	private final Map<String, Ladder> ladders;
 	private final Map<String, Monster> monsters;
 	private final List<Monster> reference;
+	private final List<Monster> focused;
 	private final String generated;
 
 	private Dataset(GearItem[] items, Map<String, Ladder> ladders, List<Monster> monsters, String generated)
@@ -51,10 +52,14 @@ public final class Dataset
 		}
 		this.ladders = Collections.unmodifiableMap(ladders);
 		Map<String, Monster> byName = new HashMap<>();
-		List<Monster> ref = new ArrayList<>();
+		List<Monster> ref = new ArrayList<>(), foc = new ArrayList<>();
 		for (Monster m : monsters)
 		{
 			byName.put(m.name, m);
+			if (m.focus != 0)
+			{
+				foc.add(m);
+			}
 			if (m.reference)
 			{
 				ref.add(m);
@@ -62,6 +67,7 @@ public final class Dataset
 		}
 		this.monsters = byName;
 		this.reference = Collections.unmodifiableList(ref);
+		this.focused = Collections.unmodifiableList(foc);
 		this.generated = generated;
 	}
 
@@ -108,6 +114,12 @@ public final class Dataset
 	public List<Monster> referenceMonsters()
 	{
 		return reference;
+	}
+
+	/** Every monster a content focus lists (General, Slayer, Bossing, Raids, Wilderness). */
+	public List<Monster> focusMonsters()
+	{
+		return focused;
 	}
 
 	public static Dataset loadBundled() throws IOException
@@ -238,6 +250,7 @@ public final class Dataset
 					case "quests": b.quests = strings(); break;
 					case "tags": b.tags = strings(); break;
 					case "src": b.sources = sources(); break;
+					case "dis": b.dismantles = r.nextBoolean(); break;
 					default: r.skipValue();
 				}
 			}
@@ -355,6 +368,7 @@ public final class Dataset
 			short[] lvl = new short[2], def = new short[7];
 			String[] attr = NO_STRINGS;
 			boolean ref = false;
+			int focus = 0, styles = 0;
 			r.beginObject();
 			while (r.hasNext())
 			{
@@ -367,11 +381,30 @@ public final class Dataset
 					case "def": shorts(def); break;
 					case "attr": attr = strings(); break;
 					case "ref": ref = r.nextBoolean(); break;
+					case "focus": focus = bits(strings(), Monster.FOCUS_NAMES); break;
+					case "styles": styles = bits(strings(), Monster.STYLE_NAMES); break;
 					default: r.skipValue();
 				}
 			}
 			r.endObject();
-			return new Monster(name, cb, hp, lvl[0], lvl[1], def, attr, ref);
+			return new Monster(name, cb, hp, lvl[0], lvl[1], def, attr, ref, focus, styles);
+		}
+
+		/** Names to bits by their place in a list; unknown names are ignored (a newer dataset may add some). */
+		private static int bits(String[] names, String[] known)
+		{
+			int out = 0;
+			for (String n : names)
+			{
+				for (int i = 0; i < known.length; i++)
+				{
+					if (known[i].equals(n))
+					{
+						out |= 1 << i;
+					}
+				}
+			}
+			return out;
 		}
 
 		private Ladder ladder() throws IOException

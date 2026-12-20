@@ -24,6 +24,8 @@ public final class Combat
 	final boolean sharpEye;
 	final int magicAcc, magicDmg;                     // magicDmg in tenths of a percent (Augury 40 = +4%)
 	final String meleePrayer, rangedPrayer, magicPrayer;
+	/** A weapon type the Upgrades tab narrows to (stab, bows, powered staves...); ANY counts every weapon. */
+	Focus.Weapon weapon = Focus.Weapon.ANY;
 
 	/**
 	 * Fixed boosted levels and prayer factors, as a calculator test case states them (e.g. 118 attack and strength with

@@ -6,6 +6,7 @@ import com.gearadvisor.engine.AccountType;
 import com.gearadvisor.engine.Analysis;
 import com.gearadvisor.engine.Combat;
 import com.gearadvisor.engine.Engine;
+import com.gearadvisor.engine.Focus;
 import com.gearadvisor.engine.Limits;
 import com.gearadvisor.engine.PlayerState;
 import com.gearadvisor.engine.Prices;
@@ -31,13 +32,16 @@ import javax.swing.SwingUtilities;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
 import net.runelite.api.Quest;
 import net.runelite.api.QuestState;
+import net.runelite.api.Skill;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
@@ -123,7 +127,7 @@ public class GearAdvisorPlugin extends Plugin
 	protected void startUp()
 	{
 		panel = new GearPanel();
-		panel.setListeners(this::keep, this::unkeep, open ->
+		panel.setListeners(this::keep, this::unkeep, this::setFocus, open ->
 		{
 			panelOpen = open;
 			if (open)
@@ -136,6 +140,38 @@ public class GearAdvisorPlugin extends Plugin
 		live = new LivePrices(okHttpClient, gson);
 		overlay.setMarks(() -> marks);
 		overlayManager.add(overlay);
+		clientThread.invokeLater(this::readAll);   // switched on mid-session: no login events will come
+	}
+
+	/**
+	 * Client thread. Reads what the login events would have told us: levels, account type and the containers the client
+	 * already holds (the bank only once it has been opened this session).
+	 */
+	private void readAll()
+	{
+		if (client.getGameState() != GameState.LOGGED_IN)
+		{
+			return;
+		}
+		for (Skill skill : Skill.values())
+		{
+			int i = Skills.index(skill.getName());
+			if (i >= 0)
+			{
+				levels[i] = client.getRealSkillLevel(skill);
+			}
+		}
+		levelsSeen = true;
+		accountVarbit = client.getVarbitValue(VarbitID.IRONMAN);
+		for (int id : WATCHED)
+		{
+			ItemContainer c = client.getItemContainer(id);
+			if (c != null)
+			{
+				read(id, c);
+			}
+		}
+		schedule();
 	}
 
 	@Override
@@ -176,21 +212,31 @@ public class GearAdvisorPlugin extends Plugin
 		{
 			return;
 		}
-		Item[] items = e.getItemContainer().getItems();
+		read(id, e.getItemContainer());
+		schedule();
+	}
+
+	/** Client thread: one container's real items, canonical (unnoted), without placeholders or bank fillers. */
+	private void read(int id, ItemContainer container)
+	{
+		Item[] items = container.getItems();
 		int[] ids = new int[items.length];
 		int[] qty = new int[items.length];
 		int n = 0;
 		for (Item it : items)
 		{
-			if (it.getId() < 0 || it.getQuantity() <= 0)   // empty slots and bank placeholders
+			if (it.getId() < 0 || it.getQuantity() <= 0 || it.getId() == ItemID.BANK_FILLER)   // empty slots
 			{
 				continue;
 			}
-			ids[n] = itemManager.canonicalize(it.getId());  // client thread: unnotes and resolves placeholders
+			if (itemManager.getItemComposition(it.getId()).getPlaceholderTemplateId() != -1)
+			{
+				continue;   // a bank placeholder: canonicalize would turn it into the real item you don't have
+			}
+			ids[n] = itemManager.canonicalize(it.getId());  // client thread: unnotes
 			qty[n++] = it.getQuantity();
 		}
 		containers.put(id, new int[][]{Arrays.copyOf(ids, n), Arrays.copyOf(qty, n)});
-		schedule();
 	}
 
 	@Subscribe
@@ -277,7 +323,8 @@ public class GearAdvisorPlugin extends Plugin
 			Set<String> keep = keepList();
 			Limits limits = account.ironman() ? new Limits(0, config.maxHours()) : new Limits(config.budget(), 0);
 			Prices live = config.precisePrices() ? livePrices : null;
-			Analysis result = en.analyse(player, ids, qty, keep, prices.withLive(live), limits);
+			Focus focus = Focus.parse(config.focusView(), config.focusTarget(), config.focusWeapon(), config.focusSkill());
+			Analysis result = en.analyse(player, ids, qty, keep, prices.withLive(live), limits, focus);
 			marks = BankMarks.of(result);
 			String limitLabel = limits.budgetGp > 0 ? "Budget " + String.format("%,d", limits.budgetGp) + " gp"
 				: limits.maxHours > 0 ? "Up to " + (int) limits.maxHours + " h each" : null;
@@ -408,6 +455,15 @@ public class GearAdvisorPlugin extends Plugin
 			}
 		}
 		return Collections.unmodifiableSet(out);
+	}
+
+	/** The panel's filters: stored (hidden) so they survive a restart; the config change runs the analysis again. */
+	private void setFocus(Focus f)
+	{
+		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusView", f.view.name());
+		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusTarget", f.target.name());
+		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusWeapon", f.weapon.name());
+		configManager.setConfiguration(GearAdvisorConfig.GROUP, "focusSkill", f.skill == null ? "" : f.skill);
 	}
 
 	private void keep(String name)

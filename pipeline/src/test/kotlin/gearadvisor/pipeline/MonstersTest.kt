@@ -25,16 +25,43 @@ class MonstersTest {
           {"page_name":"Nothing","page_name_sub":"Nothing","combat_level":1},
           {"page_name":"Unwanted","page_name_sub":"Unwanted","hitpoints":10}
         ]""")
-        val m = pickMonsters(r, setOf("Abyssal demon", "Old giant", "Nothing", "Missing"), setOf("Old giant"))
+        val table = MonsterTable(
+            focus = mapOf("General" to listOf("Old giant"), "Slayer" to listOf("Abyssal demon", "Old giant")),
+            styles = mapOf("Abyssal demon" to listOf("ranged", "magic")),
+        )
+        val m = pickMonsters(r, setOf("Abyssal demon", "Old giant", "Nothing", "Missing"), table)
         assertEquals(listOf("Abyssal demon", "Old giant"), m.map { it.name })
         assertEquals(150, m[0].hp)
         assertEquals(listOf("demon"), m[0].attr)
         assertEquals(listOf(0, 0, 0, 0, 5, 5, 5), m[1].def)
         assertTrue(m[1].ref)
+        assertEquals(listOf("Slayer"), m[0].focus)
+        assertEquals(listOf("General", "Slayer"), m[1].focus)
+        assertEquals(listOf("ranged", "magic"), m[0].styles)
+        assertEquals(null, m[1].styles)
     }
 
     @Test
-    fun referenceTableLoads() {
-        assertTrue(loadMonsterTable(Path.of("curated")).reference.size >= 4)
+    fun picksTheVersionTheTableNames() {
+        val r = rows("""[
+          {"page_name":"Verzik Vitur","page_name_sub":"Verzik Vitur#Normal mode, Phase 1","default_version":"","hitpoints":2000,"defence_level":10},
+          {"page_name":"Verzik Vitur","page_name_sub":"Verzik Vitur#Normal mode, Phase 3","hitpoints":3250,"defence_level":150}
+        ]""")
+        val table = MonsterTable(focus = mapOf("Raids" to listOf("Verzik Vitur#Normal mode, Phase 3")))
+        val m = pickMonsters(r, table.all, table)
+        assertEquals(listOf("Verzik Vitur"), m.map { it.name })
+        assertEquals(150, m[0].lvl[0])
+        assertEquals(listOf("Raids"), m[0].focus)
+    }
+
+    @Test
+    fun focusTableLoads() {
+        val t = loadMonsterTable(Path.of("curated"))
+        assertTrue(t.reference.size >= 4)
+        for (f in listOf("General", "Slayer", "Bossing", "Raids", "Wilderness")) assertTrue(t.focus[f].orEmpty().size >= 5, f)
+        for ((name, styles) in t.styles) {
+            assertTrue(name in t.all, name)
+            assertTrue(styles.all { it in setOf("melee", "ranged", "magic") }, name)
+        }
     }
 }

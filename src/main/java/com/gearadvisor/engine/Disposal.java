@@ -6,6 +6,8 @@ import com.gearadvisor.data.GearItem;
 public enum Disposal
 {
 	SELL_GE("Sell on the Grand Exchange"),
+	DISMANTLE_SELL("Dismantle it and sell the parts on the Grand Exchange"),
+	DISMANTLE("Dismantle it to get the parts back"),
 	ALCH_OR_SHOP("High alch it or sell it to a shop"),
 	GIVE_TO_GROUP("Put it in group storage, alch it or sell it to a shop"),
 	DROP_OR_STORE("Untradeable: drop it or store it in your POH");
@@ -21,7 +23,7 @@ public enum Disposal
 	{
 		if (!item.tradeable)
 		{
-			return DROP_OR_STORE;
+			return !item.dismantles ? DROP_OR_STORE : account.ironman() ? DISMANTLE : DISMANTLE_SELL;
 		}
 		if (!account.ironman())
 		{

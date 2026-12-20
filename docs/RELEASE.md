@@ -13,7 +13,14 @@ gradlew run
 This starts a RuneLite developer client with Gear Advisor loaded. Log in, then:
 
 - [ ] Open the bank once. The panel shows your account mode and gear count; the status line says "RuneLite Wiki prices".
-- [ ] **Upgrades:** three setups with sensible DPS and the prayer you actually have (Piety only after Knight Waves).
+- [ ] Turn the plugin on while already logged in: within a second the panel knows your levels (no "Waiting for your
+  levels").
+- [ ] **Upgrades → Overall:** one pick per style and per skill you train, affordable ones first, your cash at the top.
+- [ ] **Upgrades → Melee:** your setup with sensible DPS and the prayer you actually have (Piety only after Knight
+  Waves); per slot "now X", the steps above it climbing in gain and cost, one ★, and "You can sell for this slot".
+  Weapon = Stab swaps a whip for a stab weapon; Against = Bosses changes the DPS.
+- [ ] A bank placeholder (0 of an item) is not treated as owned; an untradeable faceguard is dismantled in the sales.
+- [ ] **Skilling:** pick a skill; tools above your best one only.
   Paths read correctly: sales after tax, buys, "made from your …".
 - [ ] **Sell:** press **Keep** on one item. It moves to "Your keep-list", and the setting "Items to keep" lists it.
   **Remove** brings it back.
