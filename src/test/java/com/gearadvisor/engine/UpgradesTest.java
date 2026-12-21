@@ -151,7 +151,7 @@ public class UpgradesTest
 	}
 
 	@Test
-	public void aSearchedMonsterIsWhatEveryStyleIsJudgedOnAndOneMeleeCantReachGetsNoMeleeSteps()
+	public void aSearchedMonsterIsWhatEveryStyleIsJudgedOnAndOneMeleeCantReachGetsOnlyAHalberd()
 	{
 		Prices p = prices();
 		String[] bank = {"Abyssal whip", "Rune crossbow", "Mystic hat"};
@@ -159,8 +159,28 @@ public class UpgradesTest
 			p, Limits.NONE, new Focus(Focus.View.OVERALL, Focus.Target.BOSSES, "Zulrah", null, null));
 		Analysis.Setup melee = zulrah.setups.get(0);
 		assertEquals("Melee", melee.style);
-		assertEquals("melee can't reach Zulrah", 0, melee.dps, 0);
-		assertTrue(zulrah.tracks.get("Melee").isEmpty());
+		assertEquals("a whip can't reach Zulrah", 0, melee.dps, 0);
+		java.util.Set<Integer> listed = new java.util.HashSet<>();
+		for (com.gearadvisor.data.Rec r : ds.monster("Zulrah").recs())
+		{
+			if (r.style.equals("melee"))
+			{
+				for (int[] tier : r.tiers(com.gearadvisor.data.Slot.WEAPON))
+				{
+					for (int id : tier)
+					{
+						listed.add(id);
+					}
+				}
+			}
+		}
+		for (Analysis.Track t : zulrah.tracks.get("Melee"))
+		{   // only what the Wiki's melee table brings gets there: a halberd's reach, or the atlatl
+			if (t.slot.equals("Weapon") && t.pick != null)
+			{
+				assertTrue(t.pick.toString(), listed.contains(t.pick.target.id));
+			}
+		}
 		assertTrue(zulrah.setups.get(1).dps > 0);
 		Focus f = Focus.parse("MELEE", "BOSSES", "Vorkath", "Mining", "Tempoross");   // skill filters are skilling's
 		assertEquals("Vorkath", f.monster);

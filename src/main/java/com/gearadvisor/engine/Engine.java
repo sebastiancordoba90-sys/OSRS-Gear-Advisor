@@ -395,6 +395,15 @@ public final class Engine
 						return u.dpsOf(Dps.Style.valueOf(style.toUpperCase(java.util.Locale.ROOT)), setup);
 					}
 				}
+
+				@Override
+				public int table(String style)
+				{
+					synchronized (u)
+					{
+						return u.table(Dps.Style.valueOf(style.toUpperCase(java.util.Locale.ROOT)));
+					}
+				}
 			};
 		}
 		Analysis a = new Analysis(player, Collections.unmodifiableMap(gear), Collections.unmodifiableList(redundant),

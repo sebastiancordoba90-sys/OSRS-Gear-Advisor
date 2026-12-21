@@ -241,6 +241,10 @@ final class Dps
 	private static Hit melee(Totals t, boolean voidMelee, Combat c, Monster m, int stance)
 	{
 		GearItem w = t.weapon;
+		if (!m.hitBy(Monster.HIT_MELEE) && (w == null || !"Polearm".equals(w.style)))
+		{
+			return Hit.NONE;   // out of melee reach: only a halberd gets there
+		}
 		int speed = w == null ? 4 : Math.max(1, w.speed);
 		int[][] stances = MELEE_STANCES.getOrDefault(w == null ? "Unarmed" : w.style, DEFAULT_MELEE);
 		if (stances.length == 0)

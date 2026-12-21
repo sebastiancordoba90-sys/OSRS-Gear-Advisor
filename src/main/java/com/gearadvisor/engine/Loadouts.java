@@ -47,6 +47,12 @@ final class Loadouts
 			l.removeIf(Loadouts::loose);
 			search.put(s, l);
 		});
+		List<GearItem> feet = search.get(Slot.FEET);
+		if (feet != null && !combat.bareFloor && !monsters.isEmpty() && monsters.stream().allMatch(m -> m.hotFloor)
+			&& feet.stream().anyMatch(g -> Dps.HEAT_BOOTS.contains(g.name)))
+		{   // Karuulm's floor: other boots do nothing at all there, so the search would never get going with them
+			feet.removeIf(g -> !Dps.HEAT_BOOTS.contains(g.name));
+		}
 	}
 
 	/**
@@ -180,15 +186,22 @@ final class Loadouts
 				}
 			}
 		}
-		return withVoid(set);
+		return withVoid(set, true);
 	}
 
 	/**
 	 * The set with your void for this style on (its helm, the elite top and robe when you have them, the gloves) and
-	 * the other slots refilled around it, when that does more; else the set. Void only works as a whole, so slot by
-	 * slot it never looks better.
+	 * the other slots refilled around it (or, following a Wiki table, left as the table has them), when that does
+	 * more; else the set. Void only works as a whole, so slot by slot it never looks better.
 	 */
-	GearItem[] withVoid(GearItem[] set)
+	GearItem[] withVoid(GearItem[] set, boolean refill)
+	{
+		GearItem[] v = voided(set, refill);
+		return v != null && dps(v) > dps(set) + 1e-9 ? v : set;
+	}
+
+	/** The set with your whole void for this style on (refilling the other slots or not); null without one. */
+	GearItem[] voided(GearItem[] set, boolean refill)
 	{
 		String helm = style == Style.MELEE ? "Void melee helm" : style == Style.RANGED ? "Void ranger helm"
 			: "Void mage helm";
@@ -198,7 +211,7 @@ final class Loadouts
 		robe = robe != null ? robe : owned(Slot.LEGS, "Void knight robe");
 		if (h == null || gloves == null || top == null || robe == null)
 		{
-			return set;
+			return null;
 		}
 		GearItem[] v = set.clone();
 		v[Slot.HEAD.ordinal()] = h;
@@ -207,8 +220,24 @@ final class Loadouts
 		v[Slot.LEGS.ordinal()] = robe;
 		java.util.Set<Slot> rest = java.util.EnumSet.allOf(Slot.class);
 		rest.removeAll(java.util.EnumSet.of(Slot.HEAD, Slot.HANDS, Slot.BODY, Slot.LEGS));
-		v = improve(v, rest);
-		return dps(v) > dps(set) + 1e-9 ? v : set;
+		return refill ? improve(v, rest) : v;
+	}
+
+	/** The set with any void taken off and those slots filled again from your other gear. */
+	GearItem[] withoutVoid(GearItem[] set)
+	{
+		GearItem[] out = set.clone();
+		java.util.Set<Slot> again = java.util.EnumSet.noneOf(Slot.class);
+		for (Slot s : Slot.values())
+		{
+			GearItem g = out[s.ordinal()];
+			if (g != null && loose(g))
+			{
+				out[s.ordinal()] = null;
+				again.add(s);
+			}
+		}
+		return again.isEmpty() ? set : improve(out, again);
 	}
 
 	/** A void piece on its own: void only works as the whole set, which {@link #withVoid} puts on. */

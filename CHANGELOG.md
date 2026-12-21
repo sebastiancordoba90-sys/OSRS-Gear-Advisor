@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Wiki sweep on a real account (862 runs: every monster with a Wiki table, each style, on task and under each attack
+  style, plus every no-monster view and monster type). It found and fixed:
+  - Void decided by DPS alone: it went on where the Wiki's table never lists it (Cerberus, Basilisk Knight, Mithril
+    dragon) and stayed off where the table ranks it first (Vorkath's crossbow table). Now void is worn only where the
+    table lists it, as a whole set, when it ranks at least as high across helm, body, legs and gloves as the rest; gear
+    newer than a table (Oathplate) ranks where its damage puts it among the table's tiers, so it isn't swapped for void.
+  - Refilling around void ignored the table's other slots (an Archers ring over the Wiki's Lightbearer).
+  - Melee showed 0 DPS where only a halberd reaches (Kree'arra, Zulrah): a halberd's reach is modelled there, as the
+    Wiki's melee tables bring the Noxious halberd.
+  - At the Alchemical Hydra under an attack style (stab, crossbows...) every set did 0 DPS: off Karuulm's floor boots
+    the search never got going. Without the elite diary only heat-proof boots are tried there.
+- Developer tools (test code, never shipped): `gradlew run -Psnapshot=FILE` saves the account once the bank opens;
+  `gradlew test -Psnapshot=FILE --tests '*WikiSweepTest'` runs the sweep on it (hard faults fail it; Wiki
+  differences are reported).
+
 - Dizana's quiver (after the tenth in-client test):
   - With the quiver on, the equipment grid shows its extra ammo cell right of the head, as in game: the quiver holds
     the arrows or bolts and the ammo slot takes your best blessing (Rada's first). Both cells open the ammo slot.

@@ -157,6 +157,16 @@ public final class Monster
 		return recs;
 	}
 
+	/**
+	 * Out of melee reach, yet a halberd's reach gets there: the Wiki brings a melee setup with one (Kree'arra).
+	 */
+	boolean halberd;
+
+	public boolean halberdReach()
+	{
+		return halberd;
+	}
+
 	/** Whether a style can hit it ({@link #HIT_MELEE}, {@link #HIT_RANGED} or {@link #HIT_MAGIC}). */
 	public boolean hitBy(int style)
 	{

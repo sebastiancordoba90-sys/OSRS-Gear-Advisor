@@ -294,6 +294,10 @@ public final class Dataset
 				{
 					m.recs = Collections.unmodifiableList(l);
 					for (Rec rec : l)
+					{
+						m.halberd |= rec.style.equals("melee") && !m.hitBy(Monster.HIT_MELEE);
+					}
+					for (Rec rec : l)
 					{   // each table's special row votes for its weapons, a top-tier pick counting most
 						int[][] t = rec.special();
 						for (int i = 0; i < t.length; i++)

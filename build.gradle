@@ -44,6 +44,9 @@ tasks.withType(JavaCompile).configureEach {
 test {
     maxHeapSize = '512m'
     testLogging { showStandardStreams = true }
+    // gradlew test -Psnapshot=FILE --tests '*WikiSweepTest': the Wiki sweep on a saved account (see BankSnapshotPlugin)
+    if (project.hasProperty('snapshot')) { systemProperty 'gearadvisor.snapshot', project.property('snapshot') }
+    if (project.hasProperty('show')) { systemProperty 'gearadvisor.sweepShow', project.property('show') }
 }
 
 def mainClassName = 'com.gearadvisor.GearAdvisorLauncher'
@@ -53,6 +56,8 @@ tasks.register('run', JavaExec) {
     mainClass = mainClassName
     jvmArgs '-ea'
     args '--developer-mode'
+    // gradlew run -Psnapshot=FILE: also save the account to FILE once the bank opens (see BankSnapshotPlugin)
+    if (project.hasProperty('snapshot')) { systemProperty 'gearadvisor.snapshot', project.property('snapshot') }
 }
 
 tasks.register('clientJar', Jar) {

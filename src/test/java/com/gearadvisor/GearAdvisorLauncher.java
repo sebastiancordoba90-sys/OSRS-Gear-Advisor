@@ -8,7 +8,14 @@ public class GearAdvisorLauncher
 {
 	public static void main(String[] args) throws Exception
 	{
-		ExternalPluginManager.loadBuiltin(GearAdvisorPlugin.class);
+		if (System.getProperty(BankSnapshotPlugin.PROPERTY) != null)
+		{
+			ExternalPluginManager.loadBuiltin(GearAdvisorPlugin.class, BankSnapshotPlugin.class);
+		}
+		else
+		{
+			ExternalPluginManager.loadBuiltin(GearAdvisorPlugin.class);
+		}
 		RuneLite.main(args);
 	}
 }

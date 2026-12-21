@@ -50,6 +50,9 @@ public final class Analysis
 			com.gearadvisor.data.GearItem item);
 
 		double dps(String style, List<com.gearadvisor.data.GearItem> setup);
+
+		/** Which of the searched monster's Wiki tables the style's setup follows (its index), or -1: the DPS pick. */
+		int table(String style);
 	}
 
 	Fitting fitting;

@@ -152,7 +152,9 @@ final class Upgrades
 			{
 				if (r.style.equals(s.key))
 				{
-					GearItem[] t = lo.withVoid(wikiSet(s, lo, set, r, anyWearable));
+					// void only where the table lists it: a table without it starts from your gear without void
+					GearItem[] t = withWikiVoid(s, lo, wikiSet(s, lo, listsVoid(r) ? set : lo.withoutVoid(set), r,
+						anyWearable), r);
 					GearItem w = t[Slot.WEAPON.ordinal()];
 					// a table whose weapon you have beats one you can't follow (its Chinchompas when you have none)
 					boolean follows = !r.covers(Slot.WEAPON) || w != null && (r.tierOf(Slot.WEAPON, w.id) >= 0
@@ -180,6 +182,114 @@ final class Upgrades
 	}
 
 	private static final String FAMILY = "~";
+
+	private static final Slot[] VOID_SLOTS = {Slot.HEAD, Slot.BODY, Slot.LEGS, Slot.HANDS};
+
+	/**
+	 * The table's set with your whole void on instead, when the table lists void and ranks it at least as high in its
+	 * four slots as what the set wears there (by DPS when even); the table's other slots stay. On a slayer task the
+	 * slayer helmet keeps its place.
+	 */
+	private GearItem[] withWikiVoid(Style s, Loadouts lo, GearItem[] set, Rec r)
+	{
+		GearItem head = set[Slot.HEAD.ordinal()];
+		if (!listsVoid(r) || combat.onTask && head != null && head.hasTag("slayer-task"))
+		{
+			return set;
+		}
+		set = lo.noPartialVoid(set);   // void pieces left from your general best set: the set without void
+		GearItem[] v = lo.voided(set, false);
+		if (v == null || lo.dps(v) <= 0)
+		{
+			return set;
+		}
+		int now = tierSum(lo, r, set), with = tierSum(lo, r, v);
+		return with < now || with == now && lo.dps(v) > lo.dps(set) + 1e-9 ? v : set;
+	}
+
+	/**
+	 * The set's Wiki tiers in the void slots added up. Gear the table doesn't name takes the tier it reaches by damage
+	 * (Oathplate, newer than a table, ranks with its Torva; a Crystal helm where it lists only Masori, below them).
+	 */
+	private int tierSum(Loadouts lo, Rec r, GearItem[] set)
+	{
+		int sum = 0;
+		for (Slot sl : VOID_SLOTS)
+		{
+			if (!r.covers(sl))
+			{
+				continue;
+			}
+			GearItem g = set[sl.ordinal()];
+			int[][] tiers = r.tiers(sl);
+			Integer t = g == null ? null : tierOf(tierMap(r, sl), g);
+			if (g != null && t == null)
+			{
+				double d = lo.dps(set);
+				for (int i = 0; i < tiers.length && t == null; i++)
+				{
+					GearItem first = tiers[i].length == 0 ? null : ds.get(tiers[i][0]);
+					GearItem[] trial = first == null ? null : lo.with(set, first);
+					if (trial != null && d >= lo.dps(trial) - 1e-9)
+					{
+						t = i;
+					}
+				}
+			}
+			sum += t != null ? t : tiers.length;
+		}
+		return sum;
+	}
+
+	/** A table slot's tiers by page, and by family under "~" (Avernic treads (max) for your treads). */
+	private Map<String, Integer> tierMap(Rec rec, Slot slot)
+	{
+		Map<String, Integer> tierOf = new HashMap<>();
+		int[][] tiers = rec.tiers(slot);
+		for (int i = 0; i < tiers.length; i++)
+		{
+			for (int id : tiers[i])
+			{
+				GearItem g = ds.get(id);
+				if (g != null)
+				{
+					tierOf.putIfAbsent(g.page(), i);
+					tierOf.putIfAbsent(FAMILY + family(g.name), i);
+				}
+			}
+		}
+		return tierOf;
+	}
+
+	/** Whether the table lists a void piece in any slot. */
+	private boolean listsVoid(Rec r)
+	{
+		for (Slot sl : new Slot[]{Slot.HEAD, Slot.BODY, Slot.LEGS, Slot.HANDS})
+		{
+			if (r.covers(sl))
+			{
+				for (int[] tier : r.tiers(sl))
+				{
+					for (int id : tier)
+					{
+						GearItem g = ds.get(id);
+						if (g != null && Loadouts.loose(g))
+						{
+							return true;
+						}
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	/** Which of the searched monster's Wiki tables the style's setup follows (its place in them), or -1. */
+	int table(Style s)
+	{
+		Rec r = recOf.get(s);
+		return r == null ? -1 : searched().recs().indexOf(r);
+	}
 
 	/** Whether the table names a copy of the weapon (your Bow of Faerdhinen (c) for its Bow of Faerdhinen). */
 	private boolean listedFamily(Rec r, GearItem w)
@@ -256,22 +366,10 @@ final class Upgrades
 			{
 				continue;
 			}
-			Map<String, Integer> tierOf = new HashMap<>();
+			// the Wiki lists Avernic treads (max) and Ring of suffering (ri): your plain treads and (i) ring are the
+			// same item, so they take its tier
+			Map<String, Integer> tierOf = tierMap(rec, slot);
 			int[][] tiers = rec.tiers(slot);
-			for (int i = 0; i < tiers.length; i++)
-			{
-				for (int id : tiers[i])
-				{
-					GearItem g = ds.get(id);
-					if (g != null)
-					{
-						tierOf.putIfAbsent(g.page(), i);
-						// the Wiki lists Avernic treads (max) and Ring of suffering (ri): your plain treads and (i) ring
-						// are the same item, so they take its tier
-						tierOf.putIfAbsent(FAMILY + family(g.name), i);
-					}
-				}
-			}
 			GearItem cur = set[slot.ordinal()];
 			if (cur != null && combat.onTask && cur.hasTag("slayer-task"))
 			{
@@ -499,7 +597,7 @@ final class Upgrades
 	private boolean reaches(Style s)
 	{
 		Monster one = focus.monster == null ? null : ds.monster(focus.monster);
-		return one == null || one.hitBy(hit(s));
+		return one == null || one.hitBy(hit(s)) || s == Style.MELEE && one.halberdReach();
 	}
 
 	/** Your best owned set per style and its average DPS over the monsters it's judged against. */

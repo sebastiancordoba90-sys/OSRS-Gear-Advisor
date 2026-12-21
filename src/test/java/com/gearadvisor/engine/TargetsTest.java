@@ -464,6 +464,33 @@ public class TargetsTest
 	}
 
 	@Test
+	public void voidGoesOnOnlyWhereTheWikiListsItAndRanksItHigh()
+	{
+		String[] bank = {"Toxic blowpipe", "Void ranger helm", "Elite void top", "Elite void robe", "Void knight gloves",
+			"Masori body (f)", "Masori chaps (f)", "Crystal helm", "Barrows gloves", "Salve amulet(ei)", "Scorching bow"};
+		// Cerberus's table has no void: Masori, as the Wiki has it
+		List<GearItem> cerb = analyse(focus(Focus.View.RANGED, "Cerberus"), bank).setups.get(1).items;
+		assertTrue(cerb.toString(), cerb.contains(item("Masori body (f)")) && !cerb.contains(item("Void ranger helm")));
+		// Vorkath's crossbow table ranks void with Masori, above a crystal helm: the whole void set
+		List<GearItem> vork = analyse(focus(Focus.View.RANGED, "Vorkath"), bank).setups.get(1).items;
+		assertTrue(vork.toString(), vork.contains(item("Void ranger helm")) && vork.contains(item("Elite void top"))
+			&& vork.contains(item("Void knight gloves")));
+	}
+
+	@Test
+	public void aHalberdReachesWhatMeleeCantAndKaruulmBootsHoldUnderAnAttackStyle()
+	{
+		Analysis.Setup kree = analyse(focus(Focus.View.MELEE, "Kree'arra"), "Noxious halberd", "Osmumten's fang")
+			.setups.get(0);
+		assertTrue(kree.items.toString(), kree.dps > 0 && kree.items.contains(item("Noxious halberd")));
+		assertEquals(0, analyse(focus(Focus.View.MELEE, "Kree'arra"), "Osmumten's fang").setups.get(0).dps, 1e-9);
+		Analysis.Setup hydra = analyse(new Focus(Focus.View.MELEE, Focus.Target.ANY, "Alchemical Hydra", null, false,
+			Focus.Weapon.STAB, null, null), Collections.emptySet(), "Osmumten's fang", "Avernic treads (max)",
+			"Boots of Brimstone").setups.get(0);
+		assertTrue(hydra.items.toString(), hydra.dps > 0 && hydra.items.contains(item("Boots of Brimstone")));
+	}
+
+	@Test
 	public void eachSetupBringsTheWikisSpecialAttackWeaponWithItsLimits()
 	{
 		assertEquals(50, item("Dragon warhammer").specEnergy);
