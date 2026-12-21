@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Your account's diaries and raids (after the seventh in-client test):
+  - The achievement diaries you've done are read from the game. A diary reward (Rada's blessing, Ardougne cloak,
+    Morytania legs, Explorer's ring and the rest) is suggested only once its tier is done; before that, its slot's
+    steps show what it needs. All 48 rewards now count as free from their diary.
+  - The Karuulm Slayer Dungeon (Alchemical Hydra, hydras, wyrms, drakes) needs boots of stone,
+    brimstone or granite until the Kourend & Kebos elite diary is done, so the setup there wears them; with the elite,
+    Avernic treads. A Wiki pick that would stop you fighting is never taken.
+  - Raid and minigame monsters (Skeletal Mystic in the Chambers of Xeric, the Colosseum's waves, the Inferno's and
+    the Fight Cave's, ToB's nylocas, ToA's, the Gauntlets') are found through their encounter (*cox*, *colosseum*,
+    *inferno*, ...) after its bosses, not listed on their own.
+  - A slot on the grid opens on the release of the click, so a click that drifts a pixel still counts; a second
+    click goes back to every slot.
+
 - Fights done right (after the sixth in-client test):
   - Hard requirements: tier 3 vampyres (Vyrewatch Sentinels) are hurt only by vampyrebane weapons (Sunspear +25%
     accuracy and +50% damage, Hallowed, Blisterwood and Ivandis flails, Blisterwood sickle and stakes), tier 2 by

@@ -139,7 +139,8 @@ final class Roles
 			}
 		}
 		boolean blessing = i.slot == Slot.AMMO && i.prayer > 0 && i.rstr == 0 && i.atk[GearItem.RANGED] <= 0;
-		if (!weapon && (i.hasTag("slayer-task") || i.hasTag("undead") || i.hasTag("void-set") || blessing))
+		if (!weapon && (i.hasTag("slayer-task") || i.hasTag("undead") || i.hasTag("void-set") || blessing
+			|| Dps.HEAT_BOOTS.contains(i.name)))
 		{   // its bonus is an effect, not stats: a slayer helmet on task, a salve amulet or void can be any style's best
 			for (Role r : new Role[]{Role.MELEE, Role.RANGED, Role.MAGIC})
 			{

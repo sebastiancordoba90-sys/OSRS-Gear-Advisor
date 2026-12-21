@@ -154,6 +154,11 @@ final class Upgrades
 					}
 				}
 			}
+			if (bestDps <= 0 && lo.dps(set) > 0)
+			{
+				rec = null;   // no Wiki setup you can fight in: the DPS pick
+				bestSet = set;
+			}
 			recOf.put(s, rec);
 			set = bestSet;
 			base.put(s, set);
@@ -187,6 +192,10 @@ final class Upgrades
 					if (g != null)
 					{
 						tierOf.putIfAbsent(g.page(), i);
+						if (g.name.endsWith(" (max)"))
+						{   // the Wiki lists Avernic treads (max): the plain treads are the same boots, a step short
+							tierOf.putIfAbsent(g.name.substring(0, g.name.length() - 6), i);
+						}
 					}
 				}
 			}
@@ -212,6 +221,10 @@ final class Upgrades
 					continue;
 				}
 				double d = lo.dps(trial);
+				if (d <= 0 && lo.dps(set) > 0)
+				{
+					continue;   // never a pick that stops you fighting (Avernic treads on Hydra's floor without the diary)
+				}
 				if (t < best || pick != null && d > pickDps || pick == null && cur != null && d > lo.dps(set))
 				{
 					pick = trial;
@@ -1170,6 +1183,10 @@ final class Upgrades
 					needs.append(needs.length() == 0 ? "" : ", ").append(q);
 				}
 			}
+		}
+		if (!player.diaryDone(g))
+		{
+			needs.append(needs.length() == 0 ? "" : ", ").append(g.diary()).append(" diary");
 		}
 		return new Progression.Node(g, own, worn, gain, cost, needs.length() == 0 ? null : needs.toString());
 	}

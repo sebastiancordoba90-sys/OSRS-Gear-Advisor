@@ -30,6 +30,8 @@ public final class Combat
 	Focus.Weapon weapon = Focus.Weapon.ANY;
 	/** Ancient Magicks open: Desert Treasure I done, or quests unknown. */
 	boolean ancients = true;
+	/** Kourend &amp; Kebos elite diary done, or diaries unknown: any boots in the Karuulm Slayer Dungeon. */
+	boolean bareFloor = true;
 
 	/**
 	 * Fixed boosted levels and prayer factors, as a calculator test case states them (e.g. 118 attack and strength with
@@ -60,6 +62,7 @@ public final class Combat
 		int mag = p.level(Skills.index("Magic")), pray = p.level(Skills.index("Prayer"));
 		int unlocks = p.unlocks;
 		ancients = p.questsDone == null || p.questsDone.contains("Desert Treasure I");
+		bareFloor = p.diariesDone == null || p.diariesDone.contains("Kourend & Kebos Elite");
 
 		attack = att + att * 15 / 100 + 5;
 		strength = str + str * 15 / 100 + 5;

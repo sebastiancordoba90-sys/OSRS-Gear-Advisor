@@ -32,6 +32,13 @@ public final class Monster
 	/** Elemental weakness (air, water, earth, fire) and its size in percent; null and 0 when none. */
 	String weak;
 	int weakPct;
+	/** The raid or minigame it's fought in ("Chambers of Xeric") when it isn't a fight of its own; else null. */
+	String part;
+
+	public String part()
+	{
+		return part;
+	}
 	/** The Wiki's recommended-equipment tables for it, in page order. */
 	List<Rec> recs = Collections.emptyList();
 
@@ -67,6 +74,22 @@ public final class Monster
 			}
 		}
 		this.kinds = k;
+		this.hotFloor = HOT_FLOOR.contains(name);
+	}
+
+	/**
+	 * The Karuulm Slayer Dungeon's own monsters: past its entrance the floor burns you unless you wear boots of stone,
+	 * brimstone or granite, or have done the Kourend &amp; Kebos elite diary. (Its greater demons, fire giants and
+	 * hellhounds live elsewhere too, so they aren't held to it.)
+	 */
+	private static final java.util.Set<String> HOT_FLOOR = java.util.Set.of("Alchemical Hydra", "Hydra", "Wyrm", "Drake",
+		"Sulphur Lizard");
+	/** Fought on the Karuulm Slayer Dungeon's burning floor ({@link #HOT_FLOOR}). */
+	public final boolean hotFloor;
+
+	public static boolean onHotFloor(String name)
+	{
+		return HOT_FLOOR.contains(name);
 	}
 
 	/** Attributes the DPS model asks about on every hit, as bits of {@link #kinds}. */

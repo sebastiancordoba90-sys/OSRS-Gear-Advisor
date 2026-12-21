@@ -112,6 +112,7 @@ public class GearAdvisorPlugin extends Plugin
 	private volatile boolean unlocksRead;
 	/** Finished quests, or quests this client can't check (so they never show as a hint); null until read. */
 	private volatile Set<String> questsDone;
+	private volatile Set<String> diariesDone;
 	/** Live Wiki prices (the optional mode), laid over RuneLite's; null when off or not fetched yet. */
 	private volatile Prices livePrices;
 	private volatile long liveAt;
@@ -400,6 +401,7 @@ public class GearAdvisorPlugin extends Plugin
 		unlocks = 0;
 		unlocksRead = false;   // prices aren't per account, but unlocks and quests are: read them again at the next login
 		questsDone = null;
+		diariesDone = null;
 		bankTabs = Collections.emptyMap();
 		overlay.setSell(new int[0]);
 		overlay.setFind(new int[0]);
@@ -441,7 +443,7 @@ public class GearAdvisorPlugin extends Plugin
 			requestSnapshot(en);
 			requestLivePrices(en);
 			AccountType account = accountType();
-			PlayerState player = levelsSeen ? new PlayerState(account, levels.clone(), unlocks, questsDone)
+			PlayerState player = levelsSeen ? new PlayerState(account, levels.clone(), unlocks, questsDone, diariesDone)
 				: PlayerState.unknown(account);
 			Set<String> keep = keepList();
 			Limits limits = account.ironman() ? new Limits(0, config.maxHours()) : new Limits(config.budget(), 0);
@@ -470,7 +472,7 @@ public class GearAdvisorPlugin extends Plugin
 				{
 					monstersSent = true;
 					List<String> bosses = ds.monsterNames(true), others = ds.monsterNames(false);
-					SwingUtilities.invokeLater(() -> p.setMonsters(bosses, others));
+					SwingUtilities.invokeLater(() -> p.setMonsters(bosses, others, ds.parts()));
 				}
 				SwingUtilities.invokeLater(() -> p.show(result, bankSeen, ds.size(), ds.generated(), limitLabel, keep,
 					priceLabel, tabs));
@@ -510,6 +512,7 @@ public class GearAdvisorPlugin extends Plugin
 				u |= client.getVarbitValue(VarbitID.PRAYER_MYSTIC_VIGOUR_UNLOCKED) > 0 ? Combat.MYSTIC_VIGOUR : 0;
 				unlocks = u;
 				questsDone = readQuests(en);
+				diariesDone = readDiaries();
 				unlocksRead = true;
 				if (System.currentTimeMillis() - pricedAt > PRICES_MAX_AGE_MS)
 				{
@@ -549,6 +552,52 @@ public class GearAdvisorPlugin extends Plugin
 			if (q == null || q.getState(client) == QuestState.FINISHED)
 			{
 				done.add(name);
+			}
+		}
+		return Collections.unmodifiableSet(done);
+	}
+
+	/** Each diary's easy, medium, hard and elite "done" varbits, named as the dataset's diary tags name them. */
+	private static final Object[][] DIARIES = {
+		{"Ardougne", VarbitID.ARDOUGNE_DIARY_EASY_COMPLETE, VarbitID.ARDOUGNE_DIARY_MEDIUM_COMPLETE,
+			VarbitID.ARDOUGNE_DIARY_HARD_COMPLETE, VarbitID.ARDOUGNE_DIARY_ELITE_COMPLETE},
+		{"Desert", VarbitID.DESERT_DIARY_EASY_COMPLETE, VarbitID.DESERT_DIARY_MEDIUM_COMPLETE,
+			VarbitID.DESERT_DIARY_HARD_COMPLETE, VarbitID.DESERT_DIARY_ELITE_COMPLETE},
+		{"Falador", VarbitID.FALADOR_DIARY_EASY_COMPLETE, VarbitID.FALADOR_DIARY_MEDIUM_COMPLETE,
+			VarbitID.FALADOR_DIARY_HARD_COMPLETE, VarbitID.FALADOR_DIARY_ELITE_COMPLETE},
+		{"Fremennik", VarbitID.FREMENNIK_DIARY_EASY_COMPLETE, VarbitID.FREMENNIK_DIARY_MEDIUM_COMPLETE,
+			VarbitID.FREMENNIK_DIARY_HARD_COMPLETE, VarbitID.FREMENNIK_DIARY_ELITE_COMPLETE},
+		{"Kandarin", VarbitID.KANDARIN_DIARY_EASY_COMPLETE, VarbitID.KANDARIN_DIARY_MEDIUM_COMPLETE,
+			VarbitID.KANDARIN_DIARY_HARD_COMPLETE, VarbitID.KANDARIN_DIARY_ELITE_COMPLETE},
+		{"Karamja", VarbitID.ATJUN_EASY_DONE, VarbitID.ATJUN_MED_DONE, VarbitID.ATJUN_HARD_DONE,
+			VarbitID.KARAMJA_DIARY_ELITE_COMPLETE},
+		{"Kourend & Kebos", VarbitID.KOUREND_DIARY_EASY_COMPLETE, VarbitID.KOUREND_DIARY_MEDIUM_COMPLETE,
+			VarbitID.KOUREND_DIARY_HARD_COMPLETE, VarbitID.KOUREND_DIARY_ELITE_COMPLETE},
+		{"Lumbridge & Draynor", VarbitID.LUMBRIDGE_DIARY_EASY_COMPLETE, VarbitID.LUMBRIDGE_DIARY_MEDIUM_COMPLETE,
+			VarbitID.LUMBRIDGE_DIARY_HARD_COMPLETE, VarbitID.LUMBRIDGE_DIARY_ELITE_COMPLETE},
+		{"Morytania", VarbitID.MORYTANIA_DIARY_EASY_COMPLETE, VarbitID.MORYTANIA_DIARY_MEDIUM_COMPLETE,
+			VarbitID.MORYTANIA_DIARY_HARD_COMPLETE, VarbitID.MORYTANIA_DIARY_ELITE_COMPLETE},
+		{"Varrock", VarbitID.VARROCK_DIARY_EASY_COMPLETE, VarbitID.VARROCK_DIARY_MEDIUM_COMPLETE,
+			VarbitID.VARROCK_DIARY_HARD_COMPLETE, VarbitID.VARROCK_DIARY_ELITE_COMPLETE},
+		{"Western Provinces", VarbitID.WESTERN_DIARY_EASY_COMPLETE, VarbitID.WESTERN_DIARY_MEDIUM_COMPLETE,
+			VarbitID.WESTERN_DIARY_HARD_COMPLETE, VarbitID.WESTERN_DIARY_ELITE_COMPLETE},
+		{"Wilderness", VarbitID.WILDERNESS_DIARY_EASY_COMPLETE, VarbitID.WILDERNESS_DIARY_MEDIUM_COMPLETE,
+			VarbitID.WILDERNESS_DIARY_HARD_COMPLETE, VarbitID.WILDERNESS_DIARY_ELITE_COMPLETE},
+	};
+	private static final String[] TIERS = {"Easy", "Medium", "Hard", "Elite"};
+
+	/** Client thread. The diary tiers this account has done, as "Kourend & Kebos Elite". */
+	private Set<String> readDiaries()
+	{
+		Set<String> done = new HashSet<>();
+		for (Object[] d : DIARIES)
+		{
+			for (int t = 0; t < TIERS.length; t++)
+			{
+				if (client.getVarbitValue((Integer) d[t + 1]) > 0)
+				{
+					done.add(d[0] + " " + TIERS[t]);
+				}
 			}
 		}
 		return Collections.unmodifiableSet(done);

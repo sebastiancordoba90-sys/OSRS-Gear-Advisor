@@ -84,7 +84,8 @@ fun main(args: Array<String>) {
             shops[item.name] ?: shops[item.page].orEmpty(),
             makes[item.name] ?: makes[item.page].orEmpty(),
         )
-        val tags = (curated.tags[item.page].orEmpty() + if (item.page in special) setOf("special") else emptySet()).sorted()
+        val tags = (curated.tags[item.page].orEmpty() + (if (item.page in special) setOf("special") else emptySet()) +
+            listOfNotNull(diaryTier(item.name)?.let { "diary:$it" })).sorted()
         val withIds = src.map { s -> s.copy(mats = s.mats?.map { m -> m.copy(id = idByName[m.n.lowercase()]) }) }
         item.copy(
             req = reqs[item.page], quests = quests[item.page],

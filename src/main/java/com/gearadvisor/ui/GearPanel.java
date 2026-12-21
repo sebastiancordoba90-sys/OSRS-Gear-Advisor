@@ -1,6 +1,7 @@
 package com.gearadvisor.ui;
 
 import com.gearadvisor.data.GearItem;
+import com.gearadvisor.data.Monster;
 import com.gearadvisor.data.Slot;
 import com.gearadvisor.engine.Activity;
 import com.gearadvisor.engine.Analysis;
@@ -103,6 +104,8 @@ public final class GearPanel extends PluginPanel
 	private Focus focus = Focus.OVERALL;
 	private List<String> bosses = Collections.emptyList(), others = Collections.emptyList();
 	private Set<String> bossSet = Collections.emptySet();
+	private Map<String, List<String>> parts = Collections.emptyMap();   // encounter -> its monsters (raid rooms)
+	private Set<String> partNames = Collections.emptySet();
 
 	private Consumer<String> onKeep = n -> { };
 	private Consumer<String> onUnkeep = n -> { };
@@ -216,11 +219,15 @@ public final class GearPanel extends PluginPanel
 	}
 
 	/** The names the monster search offers. Call on the Swing thread. */
-	public void setMonsters(List<String> bosses, List<String> others)
+	public void setMonsters(List<String> bosses, List<String> others, Map<String, List<String>> parts)
 	{
 		this.bosses = bosses;
 		this.others = others;
 		this.bossSet = new HashSet<>(bosses);
+		this.parts = parts;
+		Set<String> names = new HashSet<>();
+		parts.values().forEach(names::addAll);
+		this.partNames = names;
 	}
 
 	@Override
@@ -571,9 +578,9 @@ public final class GearPanel extends PluginPanel
 		}
 		starts.sort(String.CASE_INSENSITIVE_ORDER);
 		words.sort(String.CASE_INSENSITIVE_ORDER);
-		for (String n : Places.find(q))
-		{   // "colosseum", "inferno", "cox": the bosses there, when the target filter keeps them
-			boolean listed = false;
+		for (String n : Places.find(q, parts))
+		{   // "colosseum", "inferno", "cox": the bosses there (when the target filter keeps them) and its monsters
+			boolean listed = partNames.contains(n);
 			for (List<String> pool : pools)
 			{
 				listed |= pool.contains(n);
@@ -978,8 +985,10 @@ public final class GearPanel extends PluginPanel
 		upgrades.add(Look.fit(head));
 		if (setup != null && setup.dps <= 0 && focus.monster != null)
 		{
-			upgrades.add(Look.hint(focus.monster + " can't be hit with " + style.toLowerCase(Locale.ROOT)
-				+ ". Pick another style."));
+			upgrades.add(Look.hint(Monster.onHotFloor(focus.monster)
+				? focus.monster + "'s dungeon floor burns: wear boots of stone, brimstone or granite (none in your bank), or "
+					+ "finish the Kourend & Kebos elite diary."
+				: focus.monster + " can't be hit with " + style.toLowerCase(Locale.ROOT) + ". Pick another style."));
 			return;
 		}
 		upgrades.add(new EquipmentGrid(items, EquipmentGrid.worn(trying != null ? trying : setup == null
@@ -1016,8 +1025,8 @@ public final class GearPanel extends PluginPanel
 			trialNote = null;
 		}
 		upgrades.add(Look.hint((tracks.isEmpty() ? "No upgrade with a known cost fits your filters. "
-			: "Green arrow: that slot has an upgrade. ") + "Click a slot for its steps; click an upgrade's icon to "
-			+ "try it on."));
+			: "Green arrow: that slot has an upgrade. ") + "Click a slot for its steps, again for every slot; click an "
+			+ "upgrade's icon to try it on."));
 
 		if (shown == null)
 		{

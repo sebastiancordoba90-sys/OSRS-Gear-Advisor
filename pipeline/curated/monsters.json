@@ -1,19 +1,170 @@
 {
-  "_about": "Monsters DPS is judged against, per content focus. Bossing, Raids and Wilderness list only bosses (the plugin's Bosses filter); revenants sit under Slayer. 'General' spans low to very high defence with no attribute only special gear exploits. 'styles' lists the only combat styles a monster can be hit with (e.g. Kree'arra flies out of melee reach); others take every style. Each name is a Wiki page (or 'Page#Version' for one version of a multi-phase boss) with an infobox_monster row; the pipeline stops if one is missing. Sources: each monster's Wiki page.",
+  "_about": "Monsters DPS is judged against, per content focus. Bossing, Raids and Wilderness list only bosses (the plugin's Bosses filter); revenants sit under Slayer. 'General' spans low to very high defence with no attribute only special gear exploits. 'styles' lists the only combat styles a monster can be hit with (e.g. Kree'arra flies out of melee reach); others take every style. Each name is a Wiki page (or 'Page#Version' for one version of a multi-phase boss) with an infobox_monster row; the pipeline stops if one is missing. Sources: each monster's Wiki page. 'parts' lists the monsters inside a raid or minigame encounter (not bosses of their own): they're kept in the dataset marked with their encounter, found by searching the encounter, never on their own.",
   "focus": {
-    "General": ["Hill Giant", "Fire giant", "Ankou", "Abyssal demon", "General Graardor", "Commander Zilyana"],
-    "Slayer": ["Abyssal demon", "Gargoyle", "Kurask", "Dust devil", "Nechryael", "Smoke devil", "Greater demon", "Black demon", "Hellhound", "Bloodveld", "Revenant knight", "Revenant dragon"],
-    "Bossing": ["General Graardor", "Commander Zilyana", "K'ril Tsutsaroth", "Kree'arra", "Vorkath", "Zulrah", "Cerberus", "Corporeal Beast", "Alchemical Hydra"],
-    "Raids": ["Tekton#Normal", "Vasa Nistirio", "Vespula", "The Maiden of Sugadinti", "Pestilent Bloat", "Xarpus", "Verzik Vitur#Normal mode, Phase 3", "Akkha", "Ba-Ba", "Zebak", "Kephri"],
-    "Wilderness": ["Callisto", "Vet'ion#Normal", "Venenatis", "Chaos Elemental", "Artio", "Calvar'ion", "Spindel"]
+    "General": [
+      "Hill Giant",
+      "Fire giant",
+      "Ankou",
+      "Abyssal demon",
+      "General Graardor",
+      "Commander Zilyana"
+    ],
+    "Slayer": [
+      "Abyssal demon",
+      "Gargoyle",
+      "Kurask",
+      "Dust devil",
+      "Nechryael",
+      "Smoke devil",
+      "Greater demon",
+      "Black demon",
+      "Hellhound",
+      "Bloodveld",
+      "Revenant knight",
+      "Revenant dragon"
+    ],
+    "Bossing": [
+      "General Graardor",
+      "Commander Zilyana",
+      "K'ril Tsutsaroth",
+      "Kree'arra",
+      "Vorkath",
+      "Zulrah",
+      "Cerberus",
+      "Corporeal Beast",
+      "Alchemical Hydra"
+    ],
+    "Raids": [
+      "Tekton#Normal",
+      "Vasa Nistirio",
+      "Vespula",
+      "The Maiden of Sugadinti",
+      "Pestilent Bloat",
+      "Xarpus",
+      "Verzik Vitur#Normal mode, Phase 3",
+      "Akkha",
+      "Ba-Ba",
+      "Zebak",
+      "Kephri"
+    ],
+    "Wilderness": [
+      "Callisto",
+      "Vet'ion#Normal",
+      "Venenatis",
+      "Chaos Elemental",
+      "Artio",
+      "Calvar'ion",
+      "Spindel"
+    ]
   },
   "styles": {
-    "Kree'arra": ["ranged", "magic"],
-    "Zulrah": ["ranged", "magic"],
-    "Vespula": ["ranged", "magic"],
-    "Xarpus": ["ranged", "magic"],
-    "Zebak": ["ranged", "magic"],
-    "Kephri": ["ranged", "magic"],
-    "Vasa Nistirio": ["ranged", "magic"]
+    "Kree'arra": [
+      "ranged",
+      "magic"
+    ],
+    "Zulrah": [
+      "ranged",
+      "magic"
+    ],
+    "Vespula": [
+      "ranged",
+      "magic"
+    ],
+    "Xarpus": [
+      "ranged",
+      "magic"
+    ],
+    "Zebak": [
+      "ranged",
+      "magic"
+    ],
+    "Kephri": [
+      "ranged",
+      "magic"
+    ],
+    "Vasa Nistirio": [
+      "ranged",
+      "magic"
+    ]
+  },
+  "parts": {
+    "Chambers of Xeric": [
+      "Skeletal Mystic",
+      "Deathly mage",
+      "Deathly ranger",
+      "Guardian (Chambers of Xeric)",
+      "Scavenger beast",
+      "Lizardman shaman (Chambers of Xeric)"
+    ],
+    "Theatre of Blood": [
+      "Nylocas Ischyros",
+      "Nylocas Toxobolos",
+      "Nylocas Hagios",
+      "Nylocas Matomenos"
+    ],
+    "Tombs of Amascut": [
+      "Baboon Brawler",
+      "Baboon Mage",
+      "Baboon Thrower",
+      "Baboon Shaman",
+      "Volatile Baboon",
+      "Cursed Baboon",
+      "Baboon Thrall",
+      "Scarab (Tombs of Amascut)",
+      "Crocodile (Tombs of Amascut)",
+      "Arcane Scarab",
+      "Spitting Scarab",
+      "Soldier Scarab",
+      "Agile Scarab"
+    ],
+    "The Inferno": [
+      "Jal-Nib",
+      "Jal-MejRah",
+      "Jal-Ak",
+      "Jal-ImKot",
+      "Jal-Xil",
+      "Jal-Zek",
+      "Jal-MejJak"
+    ],
+    "TzHaar Fight Cave": [
+      "Tok-Xil",
+      "Yt-MejKot",
+      "Ket-Zek",
+      "Yt-HurKot"
+    ],
+    "Fortis Colosseum": [
+      "Javelin Colossus",
+      "Manticore",
+      "Shockwave Colossus",
+      "Serpent shaman",
+      "Jaguar warrior",
+      "Minotaur (Fortis Colosseum)",
+      "Frost Nagua",
+      "Fremennik warband archer",
+      "Fremennik warband berserker",
+      "Fremennik warband seer"
+    ],
+    "The Gauntlet": [
+      "Crystalline Bat",
+      "Crystalline Bear",
+      "Crystalline Dark Beast",
+      "Crystalline Dragon",
+      "Crystalline Rat",
+      "Crystalline Scorpion",
+      "Crystalline Spider",
+      "Crystalline Unicorn",
+      "Crystalline Wolf"
+    ],
+    "Corrupted Gauntlet": [
+      "Corrupted Bat",
+      "Corrupted Bear",
+      "Corrupted Dark Beast",
+      "Corrupted Dragon",
+      "Corrupted Rat",
+      "Corrupted Scorpion",
+      "Corrupted Spider",
+      "Corrupted Unicorn",
+      "Corrupted Wolf"
+    ]
   }
 }

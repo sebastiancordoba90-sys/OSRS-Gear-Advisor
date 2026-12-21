@@ -17,6 +17,8 @@ public final class PlayerState
 	public final int unlocks;
 	/** Names of quests you have finished, as the Wiki names them; null when not known (then no quest hints). */
 	public final Set<String> questsDone;
+	/** Achievement diary tiers you have done, as "Kourend & Kebos Elite"; null when not known (then none is held back). */
+	public final Set<String> diariesDone;
 
 	public PlayerState(AccountType account, int[] levels)
 	{
@@ -30,9 +32,15 @@ public final class PlayerState
 
 	public PlayerState(AccountType account, int[] levels, int unlocks, Set<String> questsDone)
 	{
+		this(account, levels, unlocks, questsDone, null);
+	}
+
+	public PlayerState(AccountType account, int[] levels, int unlocks, Set<String> questsDone, Set<String> diariesDone)
+	{
 		this.account = account;
 		this.unlocks = unlocks;
 		this.questsDone = questsDone;
+		this.diariesDone = diariesDone;
 		if (levels == null)
 		{
 			this.levels = null;
@@ -62,9 +70,16 @@ public final class PlayerState
 	}
 
 	/** Whether you meet every skill requirement to wear the item. False while levels are unknown. */
+	/** True unless the item is a diary reward from a tier you haven't done (Rada's blessing 4 needs the elite). */
+	public boolean diaryDone(GearItem item)
+	{
+		String d = diariesDone == null ? null : item.diary();
+		return d == null || diariesDone.contains(d);
+	}
+
 	public boolean canWear(GearItem item)
 	{
-		if (levels == null)
+		if (levels == null || !diaryDone(item))
 		{
 			return false;
 		}

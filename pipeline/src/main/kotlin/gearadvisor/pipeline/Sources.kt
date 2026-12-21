@@ -49,11 +49,25 @@ private fun JsonObject.inner(key: String): JsonObject? =
  */
 val REWARDS = mapOf("Fire cape" to "TzTok-Jad", "Infernal cape" to "TzKal-Zuk")
 
-/** Achievement diary rewards with no source on the Wiki: free from the NPC who hands them out. */
-val DIARY_REWARDS = mapOf(
-    "Rada's blessing 1" to "Elise (Kourend & Kebos Diary)", "Rada's blessing 2" to "Elise (Kourend & Kebos Diary)",
-    "Rada's blessing 3" to "Elise (Kourend & Kebos Diary)", "Rada's blessing 4" to "Elise (Kourend & Kebos Diary)",
+/** Achievement diary reward items ("Rada's blessing" 1 to 4) and the diary whose tier (easy to elite) gives each. */
+val DIARY_ITEMS = mapOf(
+    "Ardougne cloak" to "Ardougne", "Desert amulet" to "Desert", "Falador shield" to "Falador",
+    "Fremennik sea boots" to "Fremennik", "Kandarin headgear" to "Kandarin", "Karamja gloves" to "Karamja",
+    "Rada's blessing" to "Kourend & Kebos", "Explorer's ring" to "Lumbridge & Draynor", "Morytania legs" to "Morytania",
+    "Varrock armour" to "Varrock", "Western banner" to "Western Provinces", "Wilderness sword" to "Wilderness",
 )
+val DIARY_TIERS = listOf("Easy", "Medium", "Hard", "Elite")
+
+/** The diary tier that gives an item, as "Kourend & Kebos Elite"; null when it isn't a diary reward. */
+fun diaryTier(item: String): String? {
+    val tier = item.substringAfterLast(' ').toIntOrNull() ?: return null
+    val diary = DIARY_ITEMS[item.substringBeforeLast(' ')] ?: return null
+    return if (tier in 1..4) diary + " " + DIARY_TIERS[tier - 1] else null
+}
+
+/** Diary rewards have no source on the Wiki: free from the diary's reward NPC once the tier is done. */
+val DIARY_REWARDS = DIARY_ITEMS.keys.flatMap { base -> (1..4).map { "$base $it" } }
+    .associateWith { val t = diaryTier(it)!!; "${t.substringBeforeLast(' ')} Diary (${t.substringAfterLast(' ').lowercase()})" }
 
 /** Quest items that vanish when you leave the quest's area: never gear to work towards. */
 val TEMPORARY = setOf("Spine")

@@ -24,14 +24,21 @@ data class Monster(
     val boss: Boolean = false, // in the Wiki's Bosses category
     val weak: String? = null,  // elemental weakness: air, water, earth, fire
     val weakPct: Int = 0,      // its size, in percent
+    val part: String? = null,  // the raid or minigame it's fought in, when it's not a fight of its own
 )
 
 @Serializable
-data class MonsterTable(val focus: Map<String, List<String>>, val styles: Map<String, List<String>> = emptyMap()) {
+data class MonsterTable(
+    val focus: Map<String, List<String>>,
+    val styles: Map<String, List<String>> = emptyMap(),
+    val parts: Map<String, List<String>> = emptyMap(),   // encounter → the monsters inside it
+) {
     /** The General focus: the default reference set. */
     val reference: List<String> get() = focus["General"].orEmpty().map(::pageOf)
     /** Every listed page (a "Page#Version" entry counts as its page). */
-    val all: Set<String> get() = focus.values.flatten().map(::pageOf).toSet()
+    val all: Set<String> get() = focus.values.flatten().map(::pageOf).toSet() + parts.values.flatten()
+    /** The encounter a monster is part of ("Skeletal Mystic" → "Chambers of Xeric"), or null. */
+    fun partOf(page: String): String? = parts.entries.firstOrNull { page in it.value }?.key
     /** Page → the version the table asks for ("Verzik Vitur" → "Verzik Vitur#Normal mode, Phase 3"). */
     val versions: Map<String, String> get() = focus.values.flatten().filter { '#' in it }.associateBy(::pageOf)
     fun focusOf(page: String): List<String> = focus.filterValues { l -> l.any { pageOf(it) == page } }.keys.toList()
@@ -84,6 +91,7 @@ fun pickMonsters(rows: List<JsonObject>, wanted: Set<String>, table: MonsterTabl
             boss = page in bosses,
             weak = r.text("elemental_weakness")?.lowercase()?.takeIf { it in ELEMENTS },
             weakPct = if (r.text("elemental_weakness")?.lowercase() in ELEMENTS) r.int("elemental_weakness_percent") else 0,
+            part = table.partOf(page),
         )
     }
     return out

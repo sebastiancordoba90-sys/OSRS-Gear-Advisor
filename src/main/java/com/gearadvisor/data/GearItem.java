@@ -73,6 +73,19 @@ public final class GearItem
 		return 0;
 	}
 
+	/** The achievement diary tier that gives it, as "Kourend & Kebos Elite"; null when it isn't a diary reward. */
+	public String diary()
+	{
+		for (String t : tags)
+		{
+			if (t.startsWith("diary:"))
+			{
+				return t.substring(6);
+			}
+		}
+		return null;
+	}
+
 	public boolean hasTag(String tag)
 	{
 		for (String t : tags)

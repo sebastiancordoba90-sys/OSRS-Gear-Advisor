@@ -126,7 +126,8 @@ final class Dps
 	{
 		final int[] atk = new int[5];
 		int str, rstr, mdmgTenths;
-		GearItem weapon, head, neck, ammo, ring;   // ammo: only what the weapon fires
+		GearItem weapon, head, neck, ammo, ring;
+		boolean heatBoots;   // boots of stone, brimstone or granite: the Karuulm dungeon's floor   // ammo: only what the weapon fires
 		private String[] lower;   // weapon, head, neck, ammo, ring names in lower case: made when a target bonus needs them
 
 		String[] lower()
@@ -149,6 +150,8 @@ final class Dps
 			head = set[Slot.HEAD.ordinal()];
 			neck = set[Slot.NECK.ordinal()];
 			ring = set[Slot.RING.ordinal()];
+			GearItem feet = set[Slot.FEET.ordinal()];
+			heatBoots = feet != null && HEAT_BOOTS.contains(feet.name);
 			for (GearItem g : set)
 			{
 				if (g == null || (g.slot == Slot.AMMO && style == Style.RANGED && !firesAmmo(weapon, g)))
@@ -205,6 +208,10 @@ final class Dps
 
 	private static Hit best(Style style, Totals t, boolean[] voids, Combat c, Monster m, int stance)
 	{
+		if (m.hotFloor && !c.bareFloor && !t.heatBoots)
+		{
+			return Hit.NONE;   // without heat-proof boots you can't stay in the Karuulm dungeon to fight
+		}
 		switch (style)
 		{
 			case MELEE:
@@ -685,6 +692,9 @@ final class Dps
 	// ---- target bonuses --------------------------------------------------------------------------------------------
 
 	private static final double[] NO_BONUS = {1, 1};
+	/** Boots that keep the Karuulm Slayer Dungeon's floor from burning you. */
+	static final java.util.Set<String> HEAT_BOOTS = java.util.Set.of("Boots of stone", "Boots of Brimstone",
+		"Granite boots");
 	private static final double[] CANT_HURT = {0, 0};
 
 	/** {accuracy, damage} of a vampyrebane weapon against vampyres, or null for any other weapon. */

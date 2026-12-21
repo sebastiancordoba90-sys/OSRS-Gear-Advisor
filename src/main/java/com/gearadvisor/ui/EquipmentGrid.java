@@ -106,9 +106,12 @@ final class EquipmentGrid extends JPanel
 		p.addMouseListener(new MouseAdapter()
 		{
 			@Override
-			public void mouseClicked(MouseEvent e)
-			{
-				pick.accept(slot);
+			public void mouseReleased(MouseEvent e)
+			{   // not mouseClicked: Swing drops a click when the mouse moves a pixel between press and release
+				if (e.getButton() == MouseEvent.BUTTON1 && p.contains(e.getPoint()))
+				{
+					pick.accept(slot);
+				}
 			}
 		});
 		return p;

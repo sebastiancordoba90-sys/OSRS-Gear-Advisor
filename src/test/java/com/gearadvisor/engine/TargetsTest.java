@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -373,6 +374,36 @@ public class TargetsTest
 	}
 
 	@Test
+	public void diaryRewardsNeedTheirTierDone()
+	{
+		Set<String> hard = Set.of("Kourend & Kebos Easy", "Kourend & Kebos Medium", "Kourend & Kebos Hard");
+		Analysis a = analyse(focus(Focus.View.MELEE, null), hard, "Abyssal whip");
+		List<Upgrade> melee = a.upgrades.get("Melee");
+		assertFalse(melee.toString(), melee.stream().anyMatch(u -> u.target.name.equals("Rada's blessing 4")));
+		List<Upgrade> elite = analyse(focus(Focus.View.MELEE, null), Set.of("Kourend & Kebos Elite"), "Abyssal whip")
+			.upgrades.get("Melee");
+		assertTrue(elite.toString(), elite.stream().anyMatch(u -> u.target.name.equals("Rada's blessing 4")));
+		assertEquals("Kourend & Kebos Elite", item("Rada's blessing 4").diary());
+		assertEquals("Ardougne Hard", item("Ardougne cloak 3").diary());
+		assertTrue(item("Morytania legs 4").sources.length > 0);   // a diary reward is free once its tier is done
+	}
+
+	@Test
+	public void theKaruulmFloorNeedsHeatProofBootsUntilTheEliteDiary()
+	{
+		String[] bank = {"Twisted bow", "Dragon arrow", "Avernic treads", "Boots of Brimstone"};
+		List<GearItem> without = analyse(focus(Focus.View.RANGED, "Alchemical Hydra"), Set.of(), bank).setups.get(1).items;
+		assertTrue(without.toString(), without.contains(item("Boots of Brimstone")));
+		List<GearItem> with = analyse(focus(Focus.View.RANGED, "Alchemical Hydra"), Set.of("Kourend & Kebos Elite"),
+			bank).setups.get(1).items;
+		assertTrue(with.toString(), with.contains(item("Avernic treads")));
+		Analysis bare = analyse(focus(Focus.View.RANGED, "Alchemical Hydra"), Set.of(), "Twisted bow", "Dragon arrow");
+		assertEquals(0, bare.setups.get(1).dps, 0);
+		assertTrue(Monster.onHotFloor("Alchemical Hydra"));
+		assertFalse(Monster.onHotFloor("Greater demon"));
+	}
+
+	@Test
 	public void placesAndShortNamesFindTheirBosses()
 	{
 		assertEquals(List.of("Sol Heredit"), Places.find("colosseum"));
@@ -392,6 +423,27 @@ public class TargetsTest
 		}
 	}
 
+	@Test
+	public void raidRoomMonstersAreFoundThroughTheirRaidOnly()
+	{
+		assertEquals("Chambers of Xeric", ds.monster("Skeletal Mystic").part());
+		assertFalse(ds.monsterNames(false).contains("Skeletal Mystic"));
+		assertFalse(ds.monsterNames(true).contains("Skeletal Mystic"));
+		List<String> cox = Places.find("cox", ds.parts());
+		assertTrue(cox.contains("Great Olm"));
+		assertTrue(cox.contains("Skeletal Mystic"));
+		assertTrue(cox.indexOf("Great Olm") < cox.indexOf("Skeletal Mystic"));   // bosses first
+		assertTrue(Places.find("colosseum", ds.parts()).contains("Javelin Colossus"));
+		assertTrue(Places.find("inferno", ds.parts()).contains("Jal-Zek"));
+		for (List<String> names : ds.parts().values())
+		{
+			for (String m : names)
+			{
+				assertNotNull(m, ds.monster(m));
+			}
+		}
+	}
+
 	// ---- helpers ---------------------------------------------------------------------------------------------------
 
 	private static Focus focus(Focus.View v, String monster)
@@ -401,14 +453,20 @@ public class TargetsTest
 
 	private static Analysis analyse(Focus f, String... bank)
 	{
+		return analyse(f, null, bank);
+	}
+
+	/** With the diary tiers you've done (null: not known). */
+	private static Analysis analyse(Focus f, Set<String> diaries, String... bank)
+	{
 		int[] ids = new int[bank.length], q = new int[bank.length];
 		for (int i = 0; i < bank.length; i++)
 		{
 			ids[i] = item(bank[i]).id;
 			q[i] = bank[i].contains("arrow") || bank[i].contains("bolts") ? 1000 : 1;
 		}
-		return engine.analyse(new PlayerState(AccountType.MAIN, levels(), Combat.PIETY | Combat.RIGOUR | Combat.AUGURY),
-			ids, q, Collections.emptySet(), prices(), Limits.NONE, f);
+		return engine.analyse(new PlayerState(AccountType.MAIN, levels(), Combat.PIETY | Combat.RIGOUR | Combat.AUGURY,
+			null, diaries), ids, q, Collections.emptySet(), prices(), Limits.NONE, f);
 	}
 
 	/** Every tradeable at twice its alch value. */

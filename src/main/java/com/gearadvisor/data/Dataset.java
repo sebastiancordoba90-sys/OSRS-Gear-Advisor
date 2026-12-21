@@ -111,18 +111,35 @@ public final class Dataset
 		return monsters.get(name);
 	}
 
-	/** Every monster's name, bosses or the rest, sorted: what the panel's monster search offers. */
+	/**
+	 * Every monster's name, bosses or the rest, sorted: what the panel's monster search offers. Monsters inside a raid
+	 * or minigame ({@link Monster#part()}) are left out: they're found by their encounter.
+	 */
 	public List<String> monsterNames(boolean bosses)
 	{
 		List<String> out = new ArrayList<>();
 		for (Monster m : monsters.values())
 		{
-			if (m.boss() == bosses)
+			if (m.boss() == bosses && m.part == null)
 			{
 				out.add(m.name);
 			}
 		}
 		Collections.sort(out, String.CASE_INSENSITIVE_ORDER);
+		return out;
+	}
+
+	/** Encounter → the monsters fought inside it ("Chambers of Xeric" → Skeletal Mystic, ...), sorted by encounter. */
+	public Map<String, List<String>> parts()
+	{
+		Map<String, List<String>> out = new java.util.TreeMap<>();
+		for (Monster m : monsters.values())
+		{
+			if (m.part != null)
+			{
+				out.computeIfAbsent(m.part, k -> new ArrayList<>()).add(m.name);
+			}
+		}
 		return out;
 	}
 
@@ -403,7 +420,7 @@ public final class Dataset
 			boolean ref = false;
 			int focus = 0, styles = 0;
 			boolean boss = false;
-			String weak = null;
+			String weak = null, part = null;
 			int weakPct = 0;
 			r.beginObject();
 			while (r.hasNext())
@@ -422,6 +439,7 @@ public final class Dataset
 					case "boss": boss = r.nextBoolean(); break;
 					case "weak": weak = str(); break;
 					case "weakPct": weakPct = r.nextInt(); break;
+					case "part": part = str(); break;
 					default: r.skipValue();
 				}
 			}
@@ -429,6 +447,7 @@ public final class Dataset
 			Monster m = new Monster(name, cb, hp, lvl[0], lvl[1], def, attr, ref, focus, styles, boss);
 			m.weak = weak;
 			m.weakPct = weakPct;
+			m.part = part;
 			return m;
 		}
 
