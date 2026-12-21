@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Corp, Kree'arra, the Sire and vampyres (after the eighth in-client test):
+  - Slayer tasks come from the Wiki's "assigned by": no master assigns the Corporeal Beast (or Nex, or Doom), so
+    *On a slayer task* is greyed out there and the slayer helmet's bonus never applies.
+  - The Corporeal Beast halves melee and ranged damage unless a corpbane weapon stabs (spears, halberds, Osmumten's
+    fang, Thunder khopesh; not hastae or the lance); magic is full.
+  - Void is only worn as the whole set: a Wiki table naming the elite top and robe, or a slayer helmet taking the
+    helm's place, no longer leaves two lone pieces.
+  - Ammo a weapon doesn't fire never fills the ammo slot (no bolts beside a Blisterwood stake), and Blisterwood and
+    Ivandis gear is suggested only against vampyres.
+  - Where you're free to choose, Rada's blessing beats a god blessing (God Wars follows the Wiki's table).
+  - A Wiki table's tiers match your copy of an item (Ring of suffering (i) for the (ri) it names, plain Avernic
+    treads for the (max)); a slot it ranks for staying alive (Ring of suffering over Venator at Kree'arra) follows the
+    Wiki, and a slot it ranks by damage keeps better gear it doesn't name (your anguish over its glory at the Sire).
+  - *Chinchompas* is its own ranged weapon filter (they hit heavy defence, so they hid under crossbows).
+  - A slot's view lists *Your other … gear*: click any of it to wear it instead, with the DPS worked out again.
+
 - Your account's diaries and raids (after the seventh in-client test):
   - The achievement diaries you've done are read from the game. A diary reward (Rada's blessing, Ardougne cloak,
     Morytania legs, Explorer's ring and the rest) is suggested only once its tier is done; before that, its slot's

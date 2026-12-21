@@ -6,6 +6,7 @@ import com.gearadvisor.data.Slot;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -270,6 +271,10 @@ final class Dps
 			double[] b = bonus(Style.MELEE, t, c, m);
 			atkRoll = (long) (atkRoll * b[0]);
 			max = (int) (max * b[1]);
+			if (m.corp && !(s[0] == GearItem.STAB && corpbane(w)))
+			{
+				max /= 2;   // the Corporeal Beast halves it
+			}
 			Hit h;
 			if (fang && s[0] == GearItem.STAB)
 			{   // hits land between 15% and 85% of the max (uniform), and accuracy is rolled twice (outside ToA)
@@ -325,10 +330,12 @@ final class Dps
 			return Hit.NONE;
 		}
 		int defType = w.style.equals("Thrown") ? Monster.LIGHT : w.style.equals("Bow") ? Monster.STANDARD
-			: Monster.HEAVY;
+			: Monster.HEAVY;   // crossbows, ballistae and chinchompas: heavy
+		boolean chins = w.style.equals("Chinchompas");
 		if ((c.weapon == Focus.Weapon.THROWN && defType != Monster.LIGHT)
 			|| (c.weapon == Focus.Weapon.BOWS && defType != Monster.STANDARD)
-			|| (c.weapon == Focus.Weapon.CROSSBOWS && defType != Monster.HEAVY))
+			|| (c.weapon == Focus.Weapon.CROSSBOWS && (defType != Monster.HEAVY || chins))
+			|| (c.weapon == Focus.Weapon.CHINS && !chins))
 		{
 			return Hit.NONE;
 		}
@@ -352,6 +359,10 @@ final class Dps
 			double[] b = bonus(Style.RANGED, t, c, m);
 			atkRoll = (long) (atkRoll * b[0]);
 			max = (int) (max * b[1]);
+			if (m.corp)
+			{
+				max /= 2;   // the Corporeal Beast halves every ranged hit
+			}
 			int speed = Math.max(1, w.speed - (accurate ? 0 : 1));
 			Hit h = new Hit(max, speed, atkRoll, defRoll, accuracy(atkRoll, defRoll), 0);
 			if (h.dps > best.dps)
@@ -882,7 +893,22 @@ final class Dps
 	}
 
 	/** {full void set whose helm matches the style, elite top and robe}: a ranger helm boosts ranged only. */
-	private static boolean[] voidSet(GearItem[] set, Style style)
+	/**
+	 * A corpbane weapon: on stab it does full damage to the Corporeal Beast. The Wiki's list: spears (not hastae or the
+	 * lance), halberds, Osmumten's fang and the Thunder khopesh.
+	 */
+	static boolean corpbane(GearItem w)
+	{
+		if (w == null)
+		{
+			return false;
+		}
+		String n = w.name.toLowerCase(Locale.ROOT);
+		return w.style.equals("Polearm") || w.style.equals("Spear") && n.contains("spear")
+			|| n.startsWith("osmumten's fang") || n.startsWith("thunder khopesh");
+	}
+
+	static boolean[] voidSet(GearItem[] set, Style style)
 	{
 		GearItem head = set[Slot.HEAD.ordinal()], body = set[Slot.BODY.ordinal()], legs = set[Slot.LEGS.ordinal()];
 		GearItem hands = set[Slot.HANDS.ordinal()];

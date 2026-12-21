@@ -34,6 +34,13 @@ public final class Monster
 	int weakPct;
 	/** The raid or minigame it's fought in ("Chambers of Xeric") when it isn't a fight of its own; else null. */
 	String part;
+	boolean task;
+
+	/** A slayer master can assign it (the Corporeal Beast: no), so a slayer helmet's bonus can apply. */
+	public boolean task()
+	{
+		return task;
+	}
 
 	public String part()
 	{
@@ -75,6 +82,7 @@ public final class Monster
 		}
 		this.kinds = k;
 		this.hotFloor = HOT_FLOOR.contains(name);
+		this.corp = name.equals("Corporeal Beast");
 	}
 
 	/**
@@ -84,6 +92,8 @@ public final class Monster
 	 */
 	private static final java.util.Set<String> HOT_FLOOR = java.util.Set.of("Alchemical Hydra", "Hydra", "Wyrm", "Drake",
 		"Sulphur Lizard");
+	/** The Corporeal Beast: melee and ranged do half damage unless a corpbane weapon stabs. */
+	public final boolean corp;
 	/** Fought on the Karuulm Slayer Dungeon's burning floor ({@link #HOT_FLOOR}). */
 	public final boolean hotFloor;
 

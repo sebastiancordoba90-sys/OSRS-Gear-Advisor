@@ -24,6 +24,8 @@ final class Loadouts
 	private final Combat combat;
 	private final List<Monster> monsters;
 	private final Map<Slot, List<GearItem>> owned = new EnumMap<>(Slot.class);
+	/** {@link #owned} without loose void pieces: what the slot-by-slot search tries. */
+	private final Map<Slot, List<GearItem>> search = new EnumMap<>(Slot.class);
 
 	Loadouts(Style style, List<GearItem> wearable, Combat combat, List<Monster> monsters)
 	{
@@ -39,6 +41,12 @@ final class Loadouts
 			}
 		}
 		owned.replaceAll((s, list) -> undominated(list));
+		owned.forEach((s, list) ->
+		{
+			List<GearItem> l = new ArrayList<>(list);
+			l.removeIf(Loadouts::loose);
+			search.put(s, l);
+		});
 	}
 
 	/**
@@ -106,6 +114,15 @@ final class Loadouts
 		{
 			return false;
 		}
+		if (g.hasTag("slayer-task") || g.hasTag("undead"))
+		{
+			return false;   // worn for its effect: a slayer helmet off task (at Corp) or a salve off undead does nothing
+		}
+		if (blessing(g) && blessing(now))
+		{   // free to choose: Rada's over a god blessing (same prayer, no god to keep happy); GWD is the Wiki's call
+			boolean rg = g.name.startsWith("Rada's"), rn = now.name.startsWith("Rada's");
+			return rg != rn ? rg : g.prayer > now.prayer;
+		}
 		double sg = Roles.styleScore(g, style.key), sn = now == null ? 0 : Roles.styleScore(now, style.key);
 		if (Math.abs(sg - sn) > 1e-9)
 		{
@@ -147,10 +164,10 @@ final class Loadouts
 		{
 			for (Slot s : ORDER)
 			{
-				for (GearItem g : owned.getOrDefault(s, List.of()))
+				for (GearItem g : search.getOrDefault(s, List.of()))
 				{
 					GearItem[] trial = with(set, g);
-					if (trial == null)
+					if (trial == null || s == Slot.AMMO && !Upgrades.fits(trial, g))
 					{
 						continue;
 					}
@@ -194,6 +211,42 @@ final class Loadouts
 		return dps(v) > dps(set) + 1e-9 ? v : set;
 	}
 
+	/** A void piece on its own: void only works as the whole set, which {@link #withVoid} puts on. */
+	static boolean loose(GearItem g)
+	{
+		return g.hasTag("void-set");
+	}
+
+	/**
+	 * The set without stray void pieces: when its void doesn't make the set bonus (a slayer helmet took the helm's
+	 * place), those slots are filled again from your other gear.
+	 */
+	GearItem[] noPartialVoid(GearItem[] set)
+	{
+		if (Dps.voidSet(set, style)[0])
+		{
+			return set;
+		}
+		GearItem[] out = set.clone();
+		java.util.Set<Slot> again = java.util.EnumSet.noneOf(Slot.class);
+		for (Slot s : Slot.values())
+		{
+			GearItem g = out[s.ordinal()];
+			if (g != null && loose(g))
+			{
+				out[s.ordinal()] = null;
+				again.add(s);
+			}
+		}
+		return again.isEmpty() ? set : improve(out, again);
+	}
+
+	/** A blessing: ammo-slot prayer with no ranged use. */
+	static boolean blessing(GearItem g)
+	{
+		return g != null && slotOf(g) == Slot.AMMO && g.prayer > 0 && g.rstr == 0 && g.atk[GearItem.RANGED] <= 0;
+	}
+
 	/** An owned item in the slot whose name starts with this, or null. */
 	private GearItem owned(Slot s, String prefix)
 	{
@@ -218,10 +271,10 @@ final class Loadouts
 			{
 				continue;
 			}
-			for (GearItem g : owned.getOrDefault(s, List.of()))
+			for (GearItem g : search.getOrDefault(s, List.of()))
 			{
 				GearItem[] trial = with(set, g);
-				if (trial != null)
+				if (trial != null && (s != Slot.AMMO || Upgrades.fits(trial, g)))
 				{
 					double d = dps(trial);
 					if (better(d, current, g, set[s.ordinal()]))
@@ -274,7 +327,7 @@ final class Loadouts
 		set[s.ordinal()] = null;
 		double best = dps(set);
 		GearItem pick = null;
-		for (GearItem g : owned.getOrDefault(s, List.of()))
+		for (GearItem g : search.getOrDefault(s, List.of()))
 		{
 			set[s.ordinal()] = g;
 			double d = dps(set);

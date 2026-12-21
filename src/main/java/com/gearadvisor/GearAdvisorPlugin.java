@@ -472,7 +472,7 @@ public class GearAdvisorPlugin extends Plugin
 				{
 					monstersSent = true;
 					List<String> bosses = ds.monsterNames(true), others = ds.monsterNames(false);
-					SwingUtilities.invokeLater(() -> p.setMonsters(bosses, others, ds.parts()));
+					SwingUtilities.invokeLater(() -> p.setMonsters(bosses, others, ds.parts(), ds.taskNames()));
 				}
 				SwingUtilities.invokeLater(() -> p.show(result, bankSeen, ds.size(), ds.generated(), limitLabel, keep,
 					priceLabel, tabs));

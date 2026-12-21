@@ -25,6 +25,7 @@ data class Monster(
     val weak: String? = null,  // elemental weakness: air, water, earth, fire
     val weakPct: Int = 0,      // its size, in percent
     val part: String? = null,  // the raid or minigame it's fought in, when it's not a fight of its own
+    val task: Boolean? = null, // a slayer master assigns it (the Wiki's "assigned by"); null when none does
 )
 
 @Serializable
@@ -50,7 +51,7 @@ val MONSTER_FIELDS = listOf(
     "page_name", "page_name_sub", "default_version", "combat_level", "hitpoints", "defence_level", "magic_level",
     "stab_defence_bonus", "slash_defence_bonus", "crush_defence_bonus", "magic_defence_bonus", "range_defence_bonus",
     "light_range_defence_bonus", "standard_range_defence_bonus", "heavy_range_defence_bonus", "attribute",
-    "elemental_weakness", "elemental_weakness_percent",
+    "elemental_weakness", "elemental_weakness_percent", "assigned_by",
 )
 
 private val ELEMENTS = setOf("air", "water", "earth", "fire")
@@ -92,6 +93,7 @@ fun pickMonsters(rows: List<JsonObject>, wanted: Set<String>, table: MonsterTabl
             weak = r.text("elemental_weakness")?.lowercase()?.takeIf { it in ELEMENTS },
             weakPct = if (r.text("elemental_weakness")?.lowercase() in ELEMENTS) r.int("elemental_weakness_percent") else 0,
             part = table.partOf(page),
+            task = versions.any { v -> v.list("assigned_by").any { it.isNotBlank() } }.takeIf { it },
         )
     }
     return out

@@ -67,6 +67,8 @@ final class Upgrades
 	private final PlayerState player;
 	private final Prices prices;
 	private final Combat combat;
+	/** The fight is against vampyres: their weapons (Blisterwood, Ivandis) are worth carrying. */
+	private final boolean vampyres;
 	private final boolean iron;
 	private final Set<Integer> ownedIds;
 	private final Set<String> ownedNames = new HashSet<>(), ownedPages = new HashSet<>();
@@ -94,7 +96,10 @@ final class Upgrades
 		this.player = player;
 		this.prices = prices;
 		this.combat = new Combat(player);
-		this.combat.onTask = focus.task;
+		Monster asked = focus.monster == null ? null : ds.monster(focus.monster);
+		this.combat.onTask = focus.task && (asked == null || asked.task());   // no task can be the Corporeal Beast
+		this.vampyres = asked != null ? asked.is("vampyre1") || asked.is("vampyre2") || asked.is("vampyre3")
+			: focus.type != null && focus.type.startsWith("vampyre");
 		this.combat.weapon = focus.weapon;
 		this.iron = player.account.ironman();
 		this.ownedIds = ownedIds;
@@ -105,16 +110,18 @@ final class Upgrades
 		{
 			wearable.put(s, new ArrayList<>());
 		}
+		List<GearItem> anyWearable = new ArrayList<>();   // for the Wiki's tables: a ring of suffering has no style
 		for (List<Owned> l : bySlot.values())
 		{
 			for (Owned o : l)
 			{
 				ownedNames.add(o.item.name);
 				ownedPages.add(o.item.page());
-				if (!player.canWear(o.item))
+				if (!wearsHere(o.item))
 				{
 					continue;
 				}
+				anyWearable.add(o.item);
 				for (Style s : Style.values())
 				{
 					Purpose.Role role = role(s);
@@ -144,7 +151,7 @@ final class Upgrades
 			{
 				if (r.style.equals(s.key))
 				{
-					GearItem[] t = lo.withVoid(wikiSet(s, lo, set, r, wearable.get(s)));
+					GearItem[] t = lo.withVoid(wikiSet(s, lo, set, r, anyWearable));
 					double d = lo.dps(t);
 					if (d > bestDps + 1e-9)
 					{
@@ -160,10 +167,54 @@ final class Upgrades
 				bestSet = set;
 			}
 			recOf.put(s, rec);
-			set = bestSet;
+			set = lo.noPartialVoid(bestSet);
 			base.put(s, set);
 			baseDps.put(s, lo.dps(set));
 		}
+	}
+
+	private static final String FAMILY = "~";
+
+	/** An item's name without its trailing variants: "Ring of suffering (ri)" and "(i)" are both "Ring of suffering". */
+	static String family(String name)
+	{
+		String n = name;
+		while (n.endsWith(")") && n.lastIndexOf(" (") > 0)
+		{
+			n = n.substring(0, n.lastIndexOf(" ("));
+		}
+		return n;
+	}
+
+	private static Integer tierOf(Map<String, Integer> tierOf, GearItem g)
+	{
+		Integer t = tierOf.get(g.page());
+		return t != null ? t : tierOf.get(FAMILY + family(g.name));
+	}
+
+	/**
+	 * Whether a table's tiers for a slot fall in damage order (each tier's first item doing at least what the next
+	 * tier's does, in your set): then it's a damage ranking, and gear it doesn't name can be judged on damage.
+	 */
+	private boolean byDamage(Style s, Loadouts lo, GearItem[] set, int[][] tiers)
+	{
+		double last = Double.POSITIVE_INFINITY;
+		for (int[] tier : tiers)
+		{
+			GearItem g = tier.length == 0 ? null : ds.get(tier[0]);
+			GearItem[] trial = g == null || s == Style.RANGED && !fits(set, g) ? null : lo.with(set, g);
+			if (trial == null)
+			{
+				continue;
+			}
+			double d = lo.dps(trial);
+			if (d > last + 1e-9)
+			{
+				return false;
+			}
+			last = d;
+		}
+		return true;
 	}
 
 	/**
@@ -192,10 +243,9 @@ final class Upgrades
 					if (g != null)
 					{
 						tierOf.putIfAbsent(g.page(), i);
-						if (g.name.endsWith(" (max)"))
-						{   // the Wiki lists Avernic treads (max): the plain treads are the same boots, a step short
-							tierOf.putIfAbsent(g.name.substring(0, g.name.length() - 6), i);
-						}
+						// the Wiki lists Avernic treads (max) and Ring of suffering (ri): your plain treads and (i) ring
+						// are the same item, so they take its tier
+						tierOf.putIfAbsent(FAMILY + family(g.name), i);
 					}
 				}
 			}
@@ -204,13 +254,19 @@ final class Upgrades
 			{
 				continue;   // the Wiki's tables assume you're off task: on task the slayer helmet stays
 			}
-			int best = cur == null ? Integer.MAX_VALUE : tierOf.getOrDefault(cur.page(), Integer.MAX_VALUE);
+			Integer curTier = cur == null ? null : tierOf(tierOf, cur);
+			int best = curTier == null ? Integer.MAX_VALUE : curTier;
+			// what you wear there that the table doesn't name (an anguish where it lists rupture, fury, glory) gives way
+			// only to a listed item that does as much, when the table ranks the slot by damage; when it doesn't (Ring of
+			// suffering over Venator at Kree'arra: staying alive first), the Wiki's order stands
+			double unlisted = cur != null && curTier == null && byDamage(s, lo, set, tiers) ? lo.dps(set)
+				: Double.NEGATIVE_INFINITY;
 			GearItem[] pick = null;
 			double pickDps = 0;
 			for (GearItem g : mine)
 			{
-				Integer t = tierOf.get(g.page());
-				if (Loadouts.slotOf(g) != slot || t == null || t > best || g == cur
+				Integer t = Loadouts.slotOf(g) != slot ? null : tierOf(tierOf, g);
+				if (Loadouts.slotOf(g) != slot || t == null || t > best || g == cur || Loadouts.loose(g)
 					|| s == Style.RANGED && !fits(set, g))
 				{
 					continue;
@@ -221,7 +277,7 @@ final class Upgrades
 					continue;
 				}
 				double d = lo.dps(trial);
-				if (d <= 0 && lo.dps(set) > 0)
+				if (d <= 0 && lo.dps(set) > 0 || d < unlisted - 1e-9)
 				{
 					continue;   // never a pick that stops you fighting (Avernic treads on Hydra's floor without the diary)
 				}
@@ -681,7 +737,8 @@ final class Upgrades
 			GearItem bless = null;
 			for (GearItem g : family.values())
 			{
-				if (Loadouts.slotOf(g) == Slot.AMMO && g.prayer > 0 && (bless == null || g.prayer > bless.prayer))
+				if (Loadouts.blessing(g)
+					&& (bless == null || (rada(g) != rada(bless) ? rada(g) : g.prayer > bless.prayer)))
 				{
 					bless = g;
 				}
@@ -733,7 +790,7 @@ final class Upgrades
 				for (Owned o : l)
 				{
 					Integer t = tierOfPage.get(o.item.page());
-					if (t != null && t < yours && player.canWear(o.item))
+					if (t != null && t < yours && wearsHere(o.item))
 					{
 						yours = t;
 					}
@@ -745,7 +802,7 @@ final class Upgrades
 				for (int id : tiers[i])
 				{
 					GearItem g = en.obtainableCopy(ds.get(id));
-					if (g == null || ownedPages.contains(g.page()) || !player.canWear(g)
+					if (g == null || ownedPages.contains(g.page()) || !wearsHere(g)
 						|| en.cosmetic(g))
 					{
 						continue;
@@ -797,6 +854,11 @@ final class Upgrades
 	 * Whether ranged ammo (arrows, bolts, javelins, tar: anything with ranged bonuses) is what the set's weapon fires;
 	 * blessings and other ammo-slot items always fit.
 	 */
+	private static boolean rada(GearItem g)
+	{
+		return g.name.startsWith("Rada's");
+	}
+
 	static boolean fits(GearItem[] set, GearItem g)
 	{
 		if (Loadouts.slotOf(g) != Slot.AMMO)
@@ -834,7 +896,7 @@ final class Upgrades
 		for (int i = 0; i < ds.size(); i++)
 		{
 			GearItem g = ds.at(i);
-			if (g.slot == Slot.OTHER || ownedPages.contains(g.page()) || !player.canWear(g) || !hasRole(g, role)
+			if (g.slot == Slot.OTHER || ownedPages.contains(g.page()) || !wearsHere(g) || !hasRole(g, role)
 				|| !obtainable(g) || en.cosmetic(g))
 			{
 				continue;
@@ -842,6 +904,12 @@ final class Upgrades
 			family.merge(g.page(), g, this::preferred);
 		}
 		return family;
+	}
+
+	/** Whether you'd wear it in this fight: Blisterwood and Ivandis gear is for vampyres only. */
+	private boolean wearsHere(GearItem g)
+	{
+		return player.canWear(g) && (vampyres || !g.hasTag("target:vampyres"));
 	}
 
 	private boolean obtainable(GearItem g)
@@ -1120,7 +1188,7 @@ final class Upgrades
 				GearItem[] trial = isWorn ? set : lo.with(set, g);
 				double gain = trial == null ? Double.NaN : (lo.dps(trial) - now) / Math.max(now, 0.5);
 				nodes.add(node(g, own, isWorn, gain));
-				if (own && player.canWear(g))
+				if (own && wearsHere(g))
 				{
 					here = steps.size();
 				}
@@ -1252,7 +1320,7 @@ final class Upgrades
 			for (int i = 0; i < l.size(); i++)
 			{
 				GearItem g = en.itemOnPage(l.page(i));
-				if (g == null || !player.canWear(g) || !obtainable(g) || en.cosmetic(g))
+				if (g == null || !wearsHere(g) || !obtainable(g) || en.cosmetic(g))
 				{
 					continue;
 				}
@@ -1312,7 +1380,7 @@ final class Upgrades
 				{
 					ownedSlots.computeIfAbsent(skill, k -> new HashSet<>()).add(slot);
 				}
-				else if (player.canWear(g) && obtainable(g) && !en.cosmetic(g))
+				else if (wearsHere(g) && obtainable(g) && !en.cosmetic(g))
 				{
 					pieces.computeIfAbsent(skill, k -> new HashMap<>()).merge(slot, g, this::preferred);
 				}
@@ -1518,7 +1586,7 @@ final class Upgrades
 	static boolean stacks(GearItem g)
 	{
 		return g.slot == Slot.AMMO && (Engine.projectile(g) || g.rstr != 0 || g.atk[GearItem.RANGED] > 0)
-			|| "Thrown".equals(g.style);   // a blessing is one item, not a stack
+			|| "Thrown".equals(g.style) || "Chinchompas".equals(g.style);   // a blessing is one item, not a stack
 	}
 
 	private static String times(int qty, String name)

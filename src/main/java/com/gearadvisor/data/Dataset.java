@@ -14,9 +14,11 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The equipment dataset the pipeline writes (bundled as a resource). Items sit in an array sorted by id and are found by
@@ -115,6 +117,20 @@ public final class Dataset
 	 * Every monster's name, bosses or the rest, sorted: what the panel's monster search offers. Monsters inside a raid
 	 * or minigame ({@link Monster#part()}) are left out: they're found by their encounter.
 	 */
+	/** Monsters a slayer master assigns, by name. */
+	public Set<String> taskNames()
+	{
+		Set<String> out = new HashSet<>();
+		for (Monster m : monsters.values())
+		{
+			if (m.task)
+			{
+				out.add(m.name);
+			}
+		}
+		return out;
+	}
+
 	public List<String> monsterNames(boolean bosses)
 	{
 		List<String> out = new ArrayList<>();
@@ -419,7 +435,7 @@ public final class Dataset
 			String[] attr = NO_STRINGS;
 			boolean ref = false;
 			int focus = 0, styles = 0;
-			boolean boss = false;
+			boolean boss = false, task = false;
 			String weak = null, part = null;
 			int weakPct = 0;
 			r.beginObject();
@@ -440,6 +456,7 @@ public final class Dataset
 					case "weak": weak = str(); break;
 					case "weakPct": weakPct = r.nextInt(); break;
 					case "part": part = str(); break;
+					case "task": task = r.nextBoolean(); break;
 					default: r.skipValue();
 				}
 			}
@@ -448,6 +465,7 @@ public final class Dataset
 			m.weak = weak;
 			m.weakPct = weakPct;
 			m.part = part;
+			m.task = task;
 			return m;
 		}
 

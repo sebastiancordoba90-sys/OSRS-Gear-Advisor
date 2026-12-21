@@ -374,6 +374,90 @@ public class TargetsTest
 	}
 
 	@Test
+	public void theCorporealBeastIsNoTaskAndOnlyCorpbaneStabsHitFully()
+	{
+		assertFalse(ds.monster("Corporeal Beast").task());
+		assertTrue(ds.monster("Abyssal Sire").task());
+		String[] bank = {"Slayer helmet (i)", "Torva full helm", "Abyssal whip", "Osmumten's fang", "Elite void top",
+			"Elite void robe", "Void melee helm", "Void knight gloves", "Twisted bow", "Dragon arrow", "Masori mask (f)",
+			"Ancestral hat", "Kodai wand"};
+		Analysis a = analyse(new Focus(Focus.View.OVERALL, Focus.Target.ANY, "Corporeal Beast", null, true,
+			Focus.Weapon.ANY, null, null), bank);
+		for (Analysis.Setup st : a.setups)
+		{
+			assertFalse(st.style + " " + st.items, st.items.contains(item("Slayer helmet (i)")));
+		}
+		assertTrue(a.setups.get(0).items.toString(), a.setups.get(0).items.contains(item("Osmumten's fang")));
+		Monster corp = ds.monster("Corporeal Beast");
+		Combat c = combat();
+		double whip = Dps.vs(Dps.Style.MELEE, set("Abyssal whip"), c, corp).dps;
+		double whipElsewhere = Dps.vs(Dps.Style.MELEE, set("Abyssal whip"), c, ds.monster("Abyssal Sire")).dps;
+		assertTrue(Dps.corpbane(item("Noxious halberd")) && Dps.corpbane(item("Zamorakian spear"))
+			&& Dps.corpbane(item("Osmumten's fang")) && !Dps.corpbane(item("Dragon hasta"))
+			&& !Dps.corpbane(item("Dragon hunter lance")) && !Dps.corpbane(item("Abyssal whip")));
+		assertTrue(whip > 0 && whip < whipElsewhere);
+	}
+
+	@Test
+	public void voidIsNeverWornByHalves()
+	{
+		// on task the slayer helmet beats the void helm: the top and robe then go too
+		String[] bank = {"Slayer helmet (i)", "Elite void top", "Elite void robe", "Void ranger helm",
+			"Void knight gloves", "Magic shortbow", "Amethyst arrow", "Black d'hide body", "Black d'hide chaps"};
+		for (boolean task : new boolean[]{false, true})
+		{
+			List<GearItem> r = analyse(new Focus(Focus.View.RANGED, Focus.Target.ANY, "Abyssal demon", null, task,
+				Focus.Weapon.ANY, null, null), bank).setups.get(1).items;
+			long pieces = r.stream().filter(g -> g.hasTag("void-set")).count();
+			assertTrue(task + " " + r, pieces == 0 || pieces == 4);
+		}
+	}
+
+	@Test
+	public void aThrownWeaponKeepsNoBoltsAndRadasBeatsAGodBlessing()
+	{
+		List<GearItem> r = analyse(focus(Focus.View.RANGED, "Vyrewatch Sentinel"), "Blisterwood stake",
+			"Zaryte crossbow", "Ruby dragon bolts (e)", "Amethyst broad bolts", "Ancient blessing", "Rada's blessing 2")
+			.setups.get(1).items;
+		assertTrue(r.toString(), r.contains(item("Blisterwood stake")));
+		assertFalse(r.toString(), r.contains(item("Ruby dragon bolts (e)")) || r.contains(item("Amethyst broad bolts")));
+		assertTrue(r.toString(), r.contains(item("Rada's blessing 2")));
+		List<GearItem> m = analyse(focus(Focus.View.MELEE, "Vyrewatch Sentinel"), "Sunspear", "Ancient blessing",
+			"Rada's blessing 2").setups.get(0).items;
+		assertTrue(m.toString(), m.contains(item("Rada's blessing 2")));
+	}
+
+	@Test
+	public void kreearraFollowsTheWikisTankRingAndOffersChinchompas()
+	{
+		String[] bank = {"Twisted bow", "Dragon arrow", "Ring of suffering (i)", "Archers ring (i)", "Black chinchompa",
+			"Blisterwood stake", "Amethyst broad bolts", "Avernic treads", "Armadyl d'hide boots"};
+		List<GearItem> r = analyse(focus(Focus.View.RANGED, "Kree'arra"), bank).setups.get(1).items;
+		assertTrue(r.toString(), r.contains(item("Ring of suffering (i)")));   // the Wiki: suffering (ri), then Venator
+		assertTrue(r.toString(), r.contains(item("Avernic treads")));          // the Wiki: treads (max), then Armadyl
+		assertEquals("Ring of suffering", Upgrades.family("Ring of suffering (ri)"));
+		Analysis chins = analyse(new Focus(Focus.View.RANGED, Focus.Target.ANY, "Kree'arra", null, false,
+			Focus.Weapon.CHINS, null, null), bank);
+		assertTrue(chins.setups.get(1).items.toString(), chins.setups.get(1).items.contains(item("Black chinchompa")));
+		Analysis thrown = analyse(new Focus(Focus.View.RANGED, Focus.Target.ANY, "Kree'arra", null, false,
+			Focus.Weapon.THROWN, null, null), bank);
+		assertFalse(thrown.setups.get(1).items.toString(), thrown.setups.get(1).items.contains(item("Blisterwood stake")));
+		for (Upgrade u : thrown.upgrades.getOrDefault("Ranged", List.of()))
+		{
+			assertFalse(u.toString(), u.target.name.startsWith("Blisterwood") || u.target.name.contains("broad bolts"));
+		}
+	}
+
+	@Test
+	public void gearTheWikiDoesntListStaysWhenItsBetter()
+	{
+		// the Sire's ranged table lists rupture, fury, glory: an anguish isn't swapped for a glory
+		List<GearItem> r = analyse(focus(Focus.View.RANGED, "Abyssal Sire"), "Twisted bow", "Dragon arrow",
+			"Necklace of anguish", "Amulet of glory").setups.get(1).items;
+		assertTrue(r.toString(), r.contains(item("Necklace of anguish")));
+	}
+
+	@Test
 	public void diaryRewardsNeedTheirTierDone()
 	{
 		Set<String> hard = Set.of("Kourend & Kebos Easy", "Kourend & Kebos Medium", "Kourend & Kebos Hard");

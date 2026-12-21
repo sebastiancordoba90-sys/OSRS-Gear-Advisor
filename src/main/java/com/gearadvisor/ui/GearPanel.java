@@ -106,6 +106,7 @@ public final class GearPanel extends PluginPanel
 	private Set<String> bossSet = Collections.emptySet();
 	private Map<String, List<String>> parts = Collections.emptyMap();   // encounter -> its monsters (raid rooms)
 	private Set<String> partNames = Collections.emptySet();
+	private Set<String> tasks = Collections.emptySet();   // monsters a slayer master assigns
 
 	private Consumer<String> onKeep = n -> { };
 	private Consumer<String> onUnkeep = n -> { };
@@ -219,8 +220,10 @@ public final class GearPanel extends PluginPanel
 	}
 
 	/** The names the monster search offers. Call on the Swing thread. */
-	public void setMonsters(List<String> bosses, List<String> others, Map<String, List<String>> parts)
+	public void setMonsters(List<String> bosses, List<String> others, Map<String, List<String>> parts,
+		Set<String> tasks)
 	{
+		this.tasks = tasks;
 		this.bosses = bosses;
 		this.others = others;
 		this.bossSet = new HashSet<>(bosses);
@@ -427,7 +430,11 @@ public final class GearPanel extends PluginPanel
 			target.setSelectedItem(f.target);
 			String tl = Focus.typeLabel(f.type);
 			type.setSelectedItem(tl == null ? ANY_TYPE : tl);
-			task.setSelected(f.task);
+			boolean assignable = f.monster == null || tasks.isEmpty() || tasks.contains(f.monster);
+			task.setEnabled(assignable);
+			task.setSelected(f.task && assignable);
+			task.setToolTipText(assignable ? "A black mask or slayer helmet counts as on task"
+				: "No slayer master assigns " + f.monster);
 			weapon.removeAllItems();
 			if (f.view.style())
 			{
@@ -1074,6 +1081,7 @@ public final class GearPanel extends PluginPanel
 			{
 				ladder(t);
 			}
+			yours(a, style, shown, trying != null ? trying : setup == null ? Collections.emptyList() : setup.items);
 		}
 		unlocks(a.upgrades.getOrDefault(style, Collections.emptyList()));
 	}
@@ -1164,6 +1172,72 @@ public final class GearPanel extends PluginPanel
 		{
 			fillUpgrades();
 		}
+	}
+
+	/**
+	 * Every item you own for the slot that does this style's job, to wear instead of the pick: clicking one puts it on,
+	 * with the DPS worked out again (Reset goes back).
+	 */
+	private void yours(Analysis a, String style, Slot slot, List<GearItem> wearing)
+	{
+		Purpose.Role role = "Melee".equals(style) ? Purpose.Role.MELEE : "Ranged".equals(style) ? Purpose.Role.RANGED
+			: Purpose.Role.MAGIC;
+		List<GearItem> mine = new ArrayList<>();
+		for (Slot s : slot == Slot.WEAPON ? new Slot[]{Slot.WEAPON, Slot.TWO_HANDED} : new Slot[]{slot})
+		{
+			for (Analysis.Owned o : a.gear.getOrDefault(s, Collections.emptyList()))
+			{
+				if (!wearing.contains(o.item) && o.purposes.stream().anyMatch(p -> p.role == role))
+				{
+					mine.add(o.item);
+				}
+			}
+		}
+		if (mine.isEmpty() || a.fitting() == null)
+		{
+			return;
+		}
+		upgrades.add(Look.gap(6));
+		upgrades.add(Look.heading("Your other " + slot.label().toLowerCase(Locale.ROOT) + " gear"));
+		upgrades.add(Look.hint("Click one to wear it instead."));
+		JPanel grid = new JPanel(new GridLayout(0, Math.max(1, (Look.WIDTH - 8) / (Look.ICON_W + 4)), 4, 4));
+		grid.setOpaque(false);
+		for (GearItem g : mine)
+		{
+			JLabel ic = Look.icon(items, g.id);
+			ic.setToolTipText(g.name);
+			ic.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			onClick(ic, () -> putOn(a, style, g));
+			grid.add(ic);
+		}
+		upgrades.add(Look.fit(grid));
+	}
+
+	/** Wears one of your items in a style's setup (the trial one when there is one). */
+	private void putOn(Analysis a, String style, GearItem g)
+	{
+		List<GearItem> now = trial.get(style);
+		if (now == null)
+		{
+			now = Collections.emptyList();
+			for (Analysis.Setup st : a.setups)
+			{
+				if (st.style.equals(style))
+				{
+					now = st.items;
+				}
+			}
+		}
+		List<GearItem> next = a.fitting().tryOn(style, now, g);
+		if (next == null)
+		{
+			trialNote = g.name + " can't go on with your two-handed weapon.";
+		}
+		else
+		{
+			trial.put(style, next);
+		}
+		fillUpgrades();
 	}
 
 	/** Opens (or refreshes) the progression window for one style's slot. */
