@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Special attack slot: under each style's equipment grid, the spec weapon you'd bring and its energy. It's the
+  searched monster's Wiki pick (the special row of its recommended-equipment table, e.g. the Elder maul at Corp), else
+  the spec weapons the Wiki's guides bring most. Click it for every option: yours and ones to get (priced), each with
+  its energy, what it does (from the Wiki's *Special attacks* page) and its limits: levels or quests it needs, a
+  monster it can't hurt (a warhammer on a Vyrewatch Sentinel), ammo it needs, and a two-hander taking your shield off.
+
 - Corp, Kree'arra, the Sire and vampyres (after the eighth in-client test):
   - Slayer tasks come from the Wiki's "assigned by": no master assigns the Corporeal Beast (or Nex, or Doom), so
     *On a slayer task* is greyed out there and the slayer helmet's bonus never applies.

@@ -449,6 +449,27 @@ public class TargetsTest
 	}
 
 	@Test
+	public void eachSetupBringsTheWikisSpecialAttackWeaponWithItsLimits()
+	{
+		assertEquals(50, item("Dragon warhammer").specEnergy);
+		assertNotNull(item("Dragon warhammer").specText);
+		String[] bank = {"Osmumten's fang", "Avernic defender", "Elder maul", "Dragon warhammer", "Bandos godsword",
+			"Sunspear"};
+		Analysis.Setup corp = analyse(focus(Focus.View.MELEE, "Corporeal Beast"), bank).setups.get(0);
+		assertEquals(item("Elder maul"), corp.spec);   // the Wiki's first pick at Corp
+		Analysis.Spec maul = corp.specs.stream().filter(o -> o.item == corp.spec).findFirst().get();
+		assertEquals(0, maul.tier);
+		assertTrue(maul.note, maul.note.contains("Avernic defender comes off"));
+		Analysis.Setup vyre = analyse(focus(Focus.View.MELEE, "Vyrewatch Sentinel"), bank).setups.get(0);
+		assertTrue(vyre.specs.toString(), vyre.spec == null || !vyre.spec.name.equals("Dragon warhammer"));
+		vyre.specs.stream().filter(o -> o.item.name.equals("Dragon warhammer")).findFirst()
+			.ifPresent(o -> assertTrue(o.note, !o.usable && o.note.contains("Can't hurt")));
+		Analysis.Setup any = analyse(focus(Focus.View.MELEE, null), bank).setups.get(0);
+		assertNotNull(any.spec);
+		assertFalse(any.specs.isEmpty());
+	}
+
+	@Test
 	public void gearTheWikiDoesntListStaysWhenItsBetter()
 	{
 		// the Sire's ranged table lists rupture, fury, glory: an anguish isn't swapped for a glory

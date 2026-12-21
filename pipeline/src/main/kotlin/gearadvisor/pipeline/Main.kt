@@ -78,6 +78,7 @@ fun main(args: Array<String>) {
         "votes fit their style and slot ($unresolved names not matched), ${ladders.size + curated.ladders.size} ladders")
 
     // 5. Assemble
+    val specials = parseSpecials(wiki.wikitext("Special attacks").orEmpty())
     val items = base.map { item ->
         val src = pickSources(
             drops[item.name] ?: drops[item.page].orEmpty(),
@@ -91,8 +92,11 @@ fun main(args: Array<String>) {
             req = reqs[item.page], quests = quests[item.page],
             src = withIds.ifEmpty { null }, tags = tags.ifEmpty { null },
             dis = item.page in dismantle && withIds.any { it.t == "make" },
+            spe = (specials[item.name] ?: specials[item.page])?.energy?.takeIf { item.slot == "weapon" || item.slot == "2h" },
+            spt = (specials[item.name] ?: specials[item.page])?.text?.takeIf { item.slot == "weapon" || item.slot == "2h" },
         )
     }
+    println("  specials       ${specials.size} on the Wiki's page; ${items.count { it.spe != null }} items carry one")
     val allLadders = ladders + curated.ladders
 
     // 6. Monsters: the reference set for DPS, and every monster a kept drop source names (ironman time to kill)

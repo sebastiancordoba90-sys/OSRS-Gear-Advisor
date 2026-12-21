@@ -27,10 +27,15 @@ public final class GearItem
 	public final String[] tags;     // curated tags: slayer-task, void-set, teleport, outfit:Mining, tool:Mining, special, ...
 	public final Source[] sources;
 	public final boolean dismantles; // a Dismantle option gives back its recipe's parts
+	/** Special attack energy in %, 0 when it has none; and what the attack does (null when none). */
+	public final int specEnergy;
+	public final String specText;
 
 	GearItem(Builder b)
 	{
 		this.dismantles = b.dismantles;
+		this.specEnergy = b.specEnergy;
+		this.specText = b.specText;
 		this.id = b.id;
 		this.name = b.name;
 		this.page = b.page == null || b.page.equals(b.name) ? null : b.page;
@@ -113,6 +118,8 @@ public final class GearItem
 		short[] atk = new short[5], def = new short[5];
 		float mdmg;
 		boolean tradeable, members, dismantles;
+		int specEnergy;
+		String specText;
 		byte[] reqSkills = Dataset.NO_BYTES, reqLevels = Dataset.NO_BYTES;
 		String[] quests = Dataset.NO_STRINGS, tags = Dataset.NO_STRINGS;
 		Source[] sources = Dataset.NO_SOURCES;

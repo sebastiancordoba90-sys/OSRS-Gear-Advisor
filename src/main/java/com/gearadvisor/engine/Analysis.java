@@ -99,13 +99,48 @@ public final class Analysis
 		public final double dps;          // average over the reference monsters
 		public final List<GearItem> items;
 		public final String prayer;
+		/** The special attack weapon you'd bring (owned, usable here); null when none. */
+		public final GearItem spec;
+		/** Spec weapons worth bringing, the Wiki's order: yours and ones to get. */
+		public final List<Spec> specs;
 
 		Setup(String style, double dps, List<GearItem> items, String prayer)
+		{
+			this(style, dps, items, prayer, null, Collections.emptyList());
+		}
+
+		Setup(String style, double dps, List<GearItem> items, String prayer, GearItem spec, List<Spec> specs)
 		{
 			this.style = style;
 			this.dps = dps;
 			this.items = items;
 			this.prayer = prayer;
+			this.spec = spec;
+			this.specs = specs;
+		}
+	}
+
+	/** A special attack weapon for a setup: its energy and effect are on the item. */
+	public static final class Spec
+	{
+		public final GearItem item;
+		public final boolean owned;
+		/** Its tier in the searched monster's Wiki table (0 best); -1 when the table doesn't name it. */
+		public final int tier;
+		/** Why it can't be the one, or what it costs you to use ("Two-handed: your shield comes off"); null when none. */
+		public final String note;
+		public final boolean usable;
+		/** How to get it, priced; null when you own it. */
+		public final Upgrade how;
+
+		Spec(GearItem item, boolean owned, int tier, String note, boolean usable, Upgrade how)
+		{
+			this.item = item;
+			this.owned = owned;
+			this.tier = tier;
+			this.note = note;
+			this.usable = usable;
+			this.how = how;
 		}
 	}
 

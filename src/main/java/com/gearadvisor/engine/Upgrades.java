@@ -495,10 +495,168 @@ final class Upgrades
 			}
 			String prayer = s == Style.MELEE ? combat.meleePrayer : s == Style.RANGED ? combat.rangedPrayer
 				: combat.magicPrayer;
+			List<Analysis.Spec> specs = specs(s);
+			GearItem spec = null;
+			for (Analysis.Spec o : specs)
+			{
+				if (o.usable)
+				{
+					spec = o.item;
+					break;
+				}
+			}
 			out.add(new Analysis.Setup(label(s), reaches(s) ? baseDps.get(s) : 0, Collections.unmodifiableList(items),
-				prayer));
+				prayer, spec, specs));
 		}
 		return out;
+	}
+
+	static final int SPEC_IDEAS = 6;   // spec weapons to get, shown beside yours
+
+	/**
+	 * The special attack weapons for a style's setup, in the order to bring them: the searched monster's Wiki table's
+	 * special row (best tier first) when it has one, else the spec weapons the Wiki's tables bring most for the style;
+	 * then the other spec weapons you own. Each says what stops it (levels, quests, a monster it can't hurt, ammo it
+	 * needs) or what it costs you (a two-hander takes your shield off for the spec).
+	 */
+	private List<Analysis.Spec> specs(Style s)
+	{
+		Map<String, GearItem> mine = new HashMap<>();   // page → your copy
+		for (List<Owned> l : bySlot.values())
+		{
+			for (Owned o : l)
+			{
+				if (o.item.specEnergy > 0 && (o.item.slot == Slot.WEAPON || o.item.slot == Slot.TWO_HANDED))
+				{
+					mine.putIfAbsent(o.item.page(), o.item);
+				}
+			}
+		}
+		Rec r = rec(s);
+		Monster one = searched();
+		Map<Integer, Integer> tierOf = new LinkedHashMap<>();
+		if (r != null && r.special().length > 0)
+		{
+			int[][] t = r.special();
+			for (int i = 0; i < t.length; i++)
+			{
+				for (int id : t[i])
+				{
+					tierOf.putIfAbsent(id, i);
+				}
+			}
+		}
+		List<GearItem> order = new ArrayList<>();
+		Set<String> seen = new HashSet<>();
+		int ideas = 0;
+		for (int id : tierOf.isEmpty() ? ds.popularSpecs(s.key) : new ArrayList<>(tierOf.keySet()))
+		{
+			GearItem g = ds.get(id);
+			if (g == null || g.specEnergy <= 0 || !seen.add(g.page()))
+			{
+				continue;
+			}
+			GearItem have = mine.get(g.page());
+			if (have == null && (ideas >= SPEC_IDEAS || !obtainable(g) || en.cosmetic(g)))
+			{
+				continue;
+			}
+			ideas += have == null ? 1 : 0;
+			order.add(have != null ? have : g);
+		}
+		for (GearItem g : mine.values())
+		{
+			if (seen.add(g.page()) && weaponStyle(g) == s)
+			{
+				order.add(g);   // yours, though the Wiki doesn't bring it here
+			}
+		}
+		List<Analysis.Spec> out = new ArrayList<>();
+		for (GearItem g : order)
+		{
+			boolean own = mine.containsKey(g.page());
+			List<String> notes = new ArrayList<>();
+			String needs = needs(g);
+			if (needs != null)
+			{
+				notes.add("Needs " + needs);
+			}
+			boolean hurts = true;
+			Style ws = weaponStyle(g);
+			Loadouts lo = loadouts.get(ws);
+			GearItem[] trial = lo == null ? null : lo.with(base.get(ws), g);
+			if (trial != null && lo.dps(trial) <= 0)
+			{
+				hurts = false;
+				notes.add(ws == Style.RANGED && Dps.needsAmmo(g) && trial[Slot.AMMO.ordinal()] == null
+					? "Needs ammo it fires" : "Can't hurt " + (one != null ? one.name : "these monsters"));
+			}
+			GearItem shield = base.get(s)[Slot.SHIELD.ordinal()];
+			if (g.slot == Slot.TWO_HANDED && shield != null)
+			{
+				notes.add("Two-handed: your " + shield.name + " comes off for it");
+			}
+			Integer tier = null;
+			for (Map.Entry<Integer, Integer> e : tierOf.entrySet())
+			{
+				GearItem t = ds.get(e.getKey());
+				if (t != null && t.page().equals(g.page()))
+				{
+					tier = e.getValue();
+					break;
+				}
+			}
+			Upgrade how = own ? null : cost(label(s), "Special attack", Collections.emptyList(), g, MIN_GAIN,
+				"Special attack, " + g.specEnergy + "% energy", MIN_GAIN);
+			out.add(new Analysis.Spec(g, own, tier == null ? -1 : tier, notes.isEmpty() ? null : String.join(". ", notes),
+				own && needs == null && hurts, how));
+		}
+		return out;
+	}
+
+	/** The style a weapon fights with: a bow or crossbow ranged, a staff or sceptre magic, the rest melee. */
+	private static Style weaponStyle(GearItem g)
+	{
+		if (Roles.isRangedWeapon(g))
+		{
+			return Style.RANGED;
+		}
+		boolean melee = false, magic = false;
+		for (Purpose p : Roles.of(g))
+		{
+			melee |= p.role == Purpose.Role.MELEE;
+			magic |= p.role == Purpose.Role.MAGIC;
+		}
+		return magic && !melee ? Style.MAGIC : Style.MELEE;
+	}
+
+	/** What you still need to use an item (levels, quests, a diary), or null when nothing. */
+	private String needs(GearItem g)
+	{
+		StringBuilder needs = new StringBuilder();
+		for (int i = 0; i < g.reqSkills.length; i++)
+		{
+			if (player.level(g.reqSkills[i]) < g.reqLevels[i])
+			{
+				needs.append(needs.length() == 0 ? "" : ", ").append(g.reqLevels[i]).append(' ')
+					.append(Skills.NAMES[g.reqSkills[i]]);
+			}
+		}
+		if (player.questsDone != null)
+		{
+			for (String q : g.quests)
+			{
+				if (!player.questsDone.contains(q))
+				{
+					needs.append(needs.length() == 0 ? "" : ", ").append(q);
+				}
+			}
+		}
+		if (!player.diaryDone(g))
+		{
+			needs.append(needs.length() == 0 ? "" : ", ").append(g.diary()).append(" diary");
+		}
+		return needs.length() == 0 ? null : needs.toString();
 	}
 
 	/** Tracks per group, each group's picks (and a couple of unknown-cost ideas), and the overall order. */
@@ -1233,30 +1391,7 @@ final class Upgrades
 		{
 			cost = g.tradeable ? "No GE price yet" : "Untradeable";
 		}
-		StringBuilder needs = new StringBuilder();
-		for (int i = 0; i < g.reqSkills.length; i++)
-		{
-			if (player.level(g.reqSkills[i]) < g.reqLevels[i])
-			{
-				needs.append(needs.length() == 0 ? "" : ", ").append(g.reqLevels[i]).append(' ')
-					.append(Skills.NAMES[g.reqSkills[i]]);
-			}
-		}
-		if (player.questsDone != null)
-		{
-			for (String q : g.quests)
-			{
-				if (!player.questsDone.contains(q))
-				{
-					needs.append(needs.length() == 0 ? "" : ", ").append(q);
-				}
-			}
-		}
-		if (!player.diaryDone(g))
-		{
-			needs.append(needs.length() == 0 ? "" : ", ").append(g.diary()).append(" diary");
-		}
-		return new Progression.Node(g, own, worn, gain, cost, needs.length() == 0 ? null : needs.toString());
+		return new Progression.Node(g, own, worn, gain, cost, needs(g));
 	}
 
 	// ---- skilling --------------------------------------------------------------------------------------------------

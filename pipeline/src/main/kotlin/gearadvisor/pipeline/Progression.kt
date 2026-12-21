@@ -144,7 +144,7 @@ fun monsterRecs(rows: List<JsonObject>, idOf: (String) -> Int?, monsters: Set<St
         val table = o["Recommended Equipment"] as? JsonObject ?: continue
         val slots = LinkedHashMap<String, MutableList<List<Int>>>()
         for ((slotKey, list) in table) {
-            val slot = GUIDE_SLOT[slotKey]?.takeIf { it != "special" } ?: continue
+            val slot = GUIDE_SLOT[slotKey] ?: continue   // "special": the spec weapon the Wiki brings
             for (cell in (list as? JsonArray).orEmpty()) {
                 val text = (cell as? JsonPrimitive)?.content ?: continue
                 val ids = Regex("""\[\[(?!File:)([^|\]]+)(?:\|[^\]]*)?]]""").findAll(text)

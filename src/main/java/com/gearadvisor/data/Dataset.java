@@ -108,6 +108,20 @@ public final class Dataset
 	}
 
 	/** A monster by Wiki page name (as drop sources name it), or null. */
+	private Map<String, Map<Integer, Double>> specVotes = Collections.emptyMap();
+
+	/**
+	 * The special attack weapons the Wiki's tables bring for a style ("melee", "ranged", "magic"), most brought first:
+	 * each table's special row votes, its top tier counting most.
+	 */
+	public List<Integer> popularSpecs(String style)
+	{
+		Map<Integer, Double> v = specVotes.getOrDefault(style, Collections.emptyMap());
+		List<Integer> out = new ArrayList<>(v.keySet());
+		out.sort((a, b) -> Double.compare(v.get(b), v.get(a)));
+		return out;
+	}
+
 	public Monster monster(String name)
 	{
 		return monsters.get(name);
@@ -272,15 +286,29 @@ public final class Dataset
 			{
 				throw new IOException("Dataset has no version, this plugin reads version " + VERSION);
 			}
+			Map<String, Map<Integer, Double>> specs = new HashMap<>();
 			for (Monster m : monsters)
 			{
 				List<Rec> l = recs.get(m.name);
 				if (l != null)
 				{
 					m.recs = Collections.unmodifiableList(l);
+					for (Rec rec : l)
+					{   // each table's special row votes for its weapons, a top-tier pick counting most
+						int[][] t = rec.special();
+						for (int i = 0; i < t.length; i++)
+						{
+							for (int id : t[i])
+							{
+								specs.computeIfAbsent(rec.style, k -> new HashMap<>()).merge(id, 1.0 / (i + 1), Double::sum);
+							}
+						}
+					}
 				}
 			}
-			return new Dataset(items.toArray(new GearItem[0]), ladders, monsters, generated);
+			Dataset d = new Dataset(items.toArray(new GearItem[0]), ladders, monsters, generated);
+			d.specVotes = specs;
+			return d;
 		}
 
 		private GearItem item() throws IOException
@@ -317,6 +345,8 @@ public final class Dataset
 					case "tags": b.tags = strings(); break;
 					case "src": b.sources = sources(); break;
 					case "dis": b.dismantles = r.nextBoolean(); break;
+					case "spe": b.specEnergy = r.nextInt(); break;
+					case "spt": b.specText = str(); break;
 					default: r.skipValue();
 				}
 			}
@@ -474,6 +504,7 @@ public final class Dataset
 		{
 			String monster = "", style = "", label = null;
 			Map<Slot, int[][]> tiers = new EnumMap<>(Slot.class);
+			int[][] special = new int[0][];
 			r.beginObject();
 			while (r.hasNext())
 			{
@@ -486,7 +517,8 @@ public final class Dataset
 						r.beginObject();
 						while (r.hasNext())
 						{
-							Slot slot = Slot.fromWiki(r.nextName());
+							String key = r.nextName();
+							Slot slot = Slot.fromWiki(key);
 							List<int[]> cells = new ArrayList<>();
 							r.beginArray();
 							while (r.hasNext())
@@ -506,7 +538,11 @@ public final class Dataset
 								cells.add(cell);
 							}
 							r.endArray();
-							if (slot != Slot.OTHER)
+							if ("special".equals(key))
+							{
+								special = cells.toArray(new int[0][]);
+							}
+							else if (slot != Slot.OTHER)
 							{
 								tiers.put(slot, cells.toArray(new int[0][]));
 							}
@@ -517,7 +553,7 @@ public final class Dataset
 				}
 			}
 			r.endObject();
-			into.computeIfAbsent(monster, k -> new ArrayList<>()).add(new Rec(style, label, tiers));
+			into.computeIfAbsent(monster, k -> new ArrayList<>()).add(new Rec(style, label, tiers, special));
 		}
 
 		/** Names to bits by their place in a list; unknown names are ignored (a newer dataset may add some). */

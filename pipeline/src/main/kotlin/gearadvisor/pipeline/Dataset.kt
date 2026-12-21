@@ -32,6 +32,8 @@ data class Item(
     val src: List<Source>? = null,           // ways to obtain it: drops, shops, recipes
     val tags: List<String>? = null,          // curated: set effects, task bonuses, teleports, outfits, tools, special
     val dis: Boolean = false,                // has a Dismantle option that gives back its recipe's parts
+    val spe: Int? = null,                    // special attack energy, % (the Wiki's Special attacks page)
+    val spt: String? = null,                 // what the special attack does
 )
 
 const val DATASET_VERSION = 5

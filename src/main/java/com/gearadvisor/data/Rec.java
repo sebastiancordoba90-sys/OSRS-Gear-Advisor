@@ -12,12 +12,20 @@ public final class Rec
 	public final String style;
 	public final String label;
 	private final Map<Slot, int[][]> tiers;
+	private final int[][] special;
 
-	Rec(String style, String label, Map<Slot, int[][]> tiers)
+	Rec(String style, String label, Map<Slot, int[][]> tiers, int[][] special)
 	{
 		this.style = style;
 		this.label = label;
 		this.tiers = Collections.unmodifiableMap(tiers);
+		this.special = special;
+	}
+
+	/** The special attack weapons the table brings, best tier first (an Elder maul beside a ranged setup too). */
+	public int[][] special()
+	{
+		return special;
 	}
 
 	/** The slot's tiers, best first; empty when the table leaves the slot out. */

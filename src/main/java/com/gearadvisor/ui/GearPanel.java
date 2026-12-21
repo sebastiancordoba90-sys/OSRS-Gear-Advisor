@@ -1011,6 +1011,10 @@ public final class GearPanel extends PluginPanel
 			}
 			fillUpgrades();
 		}));
+		if (setup != null)
+		{
+			upgrades.add(specRow(style, setup, shown == SPEC));
+		}
 		if (trying != null || trialNote != null)
 		{
 			JPanel bar = new JPanel(new BorderLayout(6, 0));
@@ -1035,7 +1039,11 @@ public final class GearPanel extends PluginPanel
 			: "Green arrow: that slot has an upgrade. ") + "Click a slot for its steps, again for every slot; click an "
 			+ "upgrade's icon to try it on."));
 
-		if (shown == null)
+		if (shown == SPEC)
+		{
+			specView(style, setup);
+		}
+		else if (shown == null)
 		{
 			upgrades.add(Look.heading("Next upgrade per slot"));
 			upgrades.add(Look.hint("Biggest gain first."));
@@ -1238,6 +1246,104 @@ public final class GearPanel extends PluginPanel
 			trial.put(style, next);
 		}
 		fillUpgrades();
+	}
+
+	/** The special attack "slot" under the grid (the grid's slots are the game's; this one is ours). */
+	private static final Slot SPEC = Slot.OTHER;
+
+	/** Under the grid: the spec weapon you'd bring, its energy; click for every option. */
+	private JComponent specRow(String style, Analysis.Setup setup, boolean selected)
+	{
+		JPanel row = new JPanel(new BorderLayout(6, 0));
+		row.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+		row.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(selected ? Look.ACCENT
+			: ColorScheme.MEDIUM_GRAY_COLOR, selected ? 2 : 1), BorderFactory.createEmptyBorder(2, 4, 2, 4)));
+		GearItem g = setup.spec;
+		row.add(g != null ? Look.icon(items, g.id) : Look.text("Spec", Look.ICON_W, Look.MUTED, true), BorderLayout.WEST);
+		String what = g == null ? "No special attack weapon for this fight"
+			: "<b>" + Look.escape(g.name) + "</b><br>Special attack · " + g.specEnergy + "% energy";
+		row.add(Look.text(what, Look.WIDTH - Look.ICON_W - 30, g == null ? Look.MUTED : Look.TEXT, true),
+			BorderLayout.CENTER);
+		// an arrow when the Wiki's table ranks a spec weapon you don't have above yours (or you have none)
+		int mine = setup.specs.stream().filter(o -> o.item == g).mapToInt(o -> o.tier < 0 ? Integer.MAX_VALUE : o.tier)
+			.findFirst().orElse(Integer.MAX_VALUE);
+		boolean better = setup.specs.stream().anyMatch(o -> !o.owned && (g == null || o.tier >= 0 && o.tier < mine));
+		if (better)
+		{
+			JLabel up = Look.text("▲", 14, Look.GAIN, true);
+			up.setToolTipText("A better special attack weapon to get");
+			row.add(up, BorderLayout.EAST);
+		}
+		row.setToolTipText(g == null ? "Special attack: click for options" : g.specText);
+		row.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		onClick(row, () ->
+		{
+			if (chosenSlot.get(style) == SPEC)
+			{
+				chosenSlot.remove(style);
+			}
+			else
+			{
+				chosenSlot.put(style, SPEC);
+			}
+			fillUpgrades();
+		});
+		return Look.fit(row);
+	}
+
+	/** The special attack view: every spec weapon worth bringing, yours first in the Wiki's order, with its limits. */
+	private void specView(String style, Analysis.Setup setup)
+	{
+		JPanel bar = new JPanel(new BorderLayout(6, 0));
+		bar.setOpaque(false);
+		bar.add(Look.heading("Special attack"), BorderLayout.WEST);
+		JLabel back = Look.text("<u>All slots</u>", 60, Look.MUTED, true);
+		back.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		onClick(back, () ->
+		{
+			chosenSlot.remove(style);
+			fillUpgrades();
+		});
+		bar.add(back, BorderLayout.EAST);
+		upgrades.add(Look.fit(bar));
+		if (setup == null || setup.specs.isEmpty())
+		{
+			upgrades.add(Look.hint("No special attack weapon to suggest for this fight."));
+			return;
+		}
+		upgrades.add(Look.hint(focus.monster != null && setup.specs.stream().anyMatch(o -> o.tier >= 0)
+			? "In the Wiki's order for " + focus.monster + ". Click one you own to find it in your bank."
+			: "The ones the Wiki's guides bring most. Click one you own to find it in your bank."));
+		for (Analysis.Spec o : setup.specs)
+		{
+			JPanel c = new JPanel(new BorderLayout(6, 0));
+			c.setBackground(o.item == setup.spec ? ColorScheme.DARK_GRAY_HOVER_COLOR : ColorScheme.DARKER_GRAY_COLOR);
+			c.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
+			JLabel ic = Look.icon(items, o.item.id);
+			c.add(ic, BorderLayout.WEST);
+			StringBuilder h = new StringBuilder("<b>").append(Look.escape(o.item.name)).append("</b>");
+			h.append(o.item == setup.spec ? " · <span style='color:#7fd67f'>your spec</span>" : "");
+			h.append("<br>").append(o.item.specEnergy).append("% energy");
+			h.append(o.tier == 0 ? " · the Wiki's pick" : o.tier > 0 ? " · Wiki tier " + (o.tier + 1) : "");
+			h.append(o.owned ? " · yours" : o.how != null && o.how.price != Long.MIN_VALUE && o.how.price > 0
+				? " · " + gp(o.how.price) : o.item.tradeable ? "" : " · untradeable");
+			if (o.item.specText != null)
+			{
+				h.append("<br><span style='color:#a0a0a0'>").append(Look.escape(o.item.specText)).append("</span>");
+			}
+			if (o.note != null)
+			{
+				h.append("<br><span style='color:#e0b050'>").append(Look.escape(o.note)).append("</span>");
+			}
+			c.add(Look.text(h.toString(), Look.WIDTH - Look.ICON_W - 24, Look.TEXT, true), BorderLayout.CENTER);
+			if (o.owned)
+			{
+				c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+				onClick(c, () -> find(List.of(o.item.id)));
+			}
+			upgrades.add(Look.fit(c));
+			upgrades.add(Look.gap(3));
+		}
 	}
 
 	/** Opens (or refreshes) the progression window for one style's slot. */
