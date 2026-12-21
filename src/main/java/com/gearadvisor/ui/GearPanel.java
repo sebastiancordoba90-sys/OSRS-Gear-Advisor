@@ -1195,7 +1195,8 @@ public final class GearPanel extends PluginPanel
 		{
 			for (Analysis.Owned o : a.gear.getOrDefault(s, Collections.emptyList()))
 			{
-				if (!wearing.contains(o.item) && o.purposes.stream().anyMatch(p -> p.role == role))
+				if (!wearing.contains(o.item) && (o.purposes.stream().anyMatch(p -> p.role == role)
+					|| s == Slot.AMMO && EquipmentGrid.blessing(o.item)))   // a blessing suits any style
 				{
 					mine.add(o.item);
 				}

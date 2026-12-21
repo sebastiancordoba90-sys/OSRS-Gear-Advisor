@@ -38,6 +38,8 @@ final class EquipmentGrid extends JPanel
 		{Slot.BODY, 2, 1}, {Slot.SHIELD, 2, 2}, {Slot.LEGS, 3, 1}, {Slot.HANDS, 4, 0}, {Slot.FEET, 4, 1},
 		{Slot.RING, 4, 2},
 	};
+	/** The key worn() files quivered arrows or bolts under (no cell shows a two-hander's own slot). */
+	static final Slot QUIVER = Slot.TWO_HANDED;
 
 	/**
 	 * @param worn      what sits in each slot (a two-hander in WEAPON)
@@ -57,13 +59,21 @@ final class EquipmentGrid extends JPanel
 			Slot slot = (Slot) l[0];
 			c.gridy = (int) l[1];
 			c.gridx = (int) l[2];
-			add(cell(items, slot, worn.get(slot), upgrades.contains(slot), slot == selected, pick), c);
+			add(cell(items, slot, slot.label(), worn.get(slot), upgrades.contains(slot), slot == selected, pick), c);
+		}
+		GearItem cape = worn.get(Slot.CAPE);
+		if (cape != null && cape.name.startsWith("Dizana's quiver"))
+		{   // as in game: the quiver's own ammo cell, right of the head; it opens the ammo slot
+			c.gridy = 0;
+			c.gridx = 2;
+			add(cell(items, Slot.AMMO, "Quiver", worn.get(QUIVER), upgrades.contains(Slot.AMMO),
+				Slot.AMMO == selected, pick), c);
 		}
 		setMaximumSize(new Dimension(Integer.MAX_VALUE, getPreferredSize().height));
 	}
 
-	private static JPanel cell(ItemManager items, Slot slot, GearItem g, boolean upgrade, boolean selected,
-		Consumer<Slot> pick)
+	private static JPanel cell(ItemManager items, Slot slot, String label, GearItem g, boolean upgrade,
+		boolean selected, Consumer<Slot> pick)
 	{
 		JPanel p = new JPanel(new BorderLayout())
 		{
@@ -96,11 +106,11 @@ final class EquipmentGrid extends JPanel
 		}
 		else
 		{
-			JLabel empty = new JLabel(slot.label(), SwingConstants.CENTER);
+			JLabel empty = new JLabel(label, SwingConstants.CENTER);
 			empty.setFont(Look.small());
 			empty.setForeground(ColorScheme.MEDIUM_GRAY_COLOR);
 			p.add(empty, BorderLayout.CENTER);
-			p.setToolTipText(slot.label() + ": empty" + (upgrade ? " · upgrade available" : ""));
+			p.setToolTipText(label + ": empty" + (upgrade ? " · upgrade available" : ""));
 		}
 		p.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 		p.addMouseListener(new MouseAdapter()
@@ -117,7 +127,10 @@ final class EquipmentGrid extends JPanel
 		return p;
 	}
 
-	/** Places a setup's items in their cells: two-handers in the weapon cell. */
+	/**
+	 * Places a setup's items in their cells: two-handers in the weapon cell; with Dizana's quiver on, its arrows or
+	 * bolts under QUIVER and any blessing in the ammo cell.
+	 */
 	static Map<Slot, GearItem> worn(Iterable<GearItem> items)
 	{
 		Map<Slot, GearItem> out = new EnumMap<>(Slot.class);
@@ -125,6 +138,39 @@ final class EquipmentGrid extends JPanel
 		{
 			out.put(g.slot == Slot.TWO_HANDED ? Slot.WEAPON : g.slot, g);
 		}
+		GearItem cape = out.get(Slot.CAPE);
+		if (cape != null && cape.name.startsWith("Dizana's quiver"))
+		{
+			GearItem projectile = null, bless = null;
+			for (GearItem g : items)
+			{
+				if (g.slot == Slot.AMMO)
+				{
+					if (blessing(g))
+					{
+						bless = g;
+					}
+					else
+					{
+						projectile = g;
+					}
+				}
+			}
+			out.remove(Slot.AMMO);
+			if (projectile != null)
+			{
+				out.put(QUIVER, projectile);
+			}
+			if (bless != null)
+			{
+				out.put(Slot.AMMO, bless);
+			}
+		}
 		return out;
+	}
+
+	static boolean blessing(GearItem g)
+	{
+		return g.prayer > 0 && g.rstr == 0 && g.atk[GearItem.RANGED] <= 0;
 	}
 }

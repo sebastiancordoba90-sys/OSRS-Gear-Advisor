@@ -332,10 +332,10 @@ final class Dps
 		int defType = w.style.equals("Thrown") ? Monster.LIGHT : w.style.equals("Bow") ? Monster.STANDARD
 			: Monster.HEAVY;   // crossbows, ballistae and chinchompas: heavy
 		boolean chins = w.style.equals("Chinchompas");
-		if ((c.weapon == Focus.Weapon.THROWN && defType != Monster.LIGHT)
+		// chinchompas are thrown, though they hit against heavy ranged defence
+		if ((c.weapon == Focus.Weapon.THROWN && defType != Monster.LIGHT && !chins)
 			|| (c.weapon == Focus.Weapon.BOWS && defType != Monster.STANDARD)
-			|| (c.weapon == Focus.Weapon.CROSSBOWS && (defType != Monster.HEAVY || chins))
-			|| (c.weapon == Focus.Weapon.CHINS && !chins))
+			|| (c.weapon == Focus.Weapon.CROSSBOWS && (defType != Monster.HEAVY || chins)))
 		{
 			return Hit.NONE;
 		}

@@ -436,16 +436,31 @@ public class TargetsTest
 		assertTrue(r.toString(), r.contains(item("Ring of suffering (i)")));   // the Wiki: suffering (ri), then Venator
 		assertTrue(r.toString(), r.contains(item("Avernic treads")));          // the Wiki: treads (max), then Armadyl
 		assertEquals("Ring of suffering", Upgrades.family("Ring of suffering (ri)"));
-		Analysis chins = analyse(new Focus(Focus.View.RANGED, Focus.Target.ANY, "Kree'arra", null, false,
-			Focus.Weapon.CHINS, null, null), bank);
-		assertTrue(chins.setups.get(1).items.toString(), chins.setups.get(1).items.contains(item("Black chinchompa")));
 		Analysis thrown = analyse(new Focus(Focus.View.RANGED, Focus.Target.ANY, "Kree'arra", null, false,
-			Focus.Weapon.THROWN, null, null), bank);
+			Focus.Weapon.THROWN, null, null), bank);   // chinchompas are thrown
+		assertTrue(thrown.setups.get(1).items.toString(), thrown.setups.get(1).items.contains(item("Black chinchompa")));
 		assertFalse(thrown.setups.get(1).items.toString(), thrown.setups.get(1).items.contains(item("Blisterwood stake")));
 		for (Upgrade u : thrown.upgrades.getOrDefault("Ranged", List.of()))
 		{
 			assertFalse(u.toString(), u.target.name.startsWith("Blisterwood") || u.target.name.contains("broad bolts"));
 		}
+	}
+
+	@Test
+	public void dizanasQuiverHoldsTheArrowsSoTheAmmoSlotTakesABlessing()
+	{
+		Analysis a = analyse(focus(Focus.View.RANGED, null), "Twisted bow", "Dragon arrow", "Dizana's quiver",
+			"Ava's assembler", "Rada's blessing 4");
+		List<GearItem> r = a.setups.get(1).items;
+		assertTrue(r.toString(), r.contains(item("Dizana's quiver")) && r.contains(item("Dragon arrow"))
+			&& r.contains(item("Rada's blessing 4")));
+		List<GearItem> bare = new ArrayList<>(r);
+		bare.remove(item("Rada's blessing 4"));
+		assertEquals(a.fitting().dps("Ranged", bare), a.fitting().dps("Ranged", r), 1e-9);   // prayer only
+		List<GearItem> ava = a.fitting().tryOn("Ranged", r, item("Ava's assembler"));
+		assertTrue(ava.toString(), ava.contains(item("Dragon arrow")) && !ava.contains(item("Rada's blessing 4")));
+		List<GearItem> back = a.fitting().tryOn("Ranged", ava, item("Dizana's quiver"));
+		assertTrue(back.toString(), back.contains(item("Dragon arrow")) && back.contains(item("Rada's blessing 4")));
 	}
 
 	@Test

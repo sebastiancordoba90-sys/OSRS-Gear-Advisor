@@ -518,6 +518,11 @@ final class Upgrades
 			}
 			String prayer = s == Style.MELEE ? combat.meleePrayer : s == Style.RANGED ? combat.rangedPrayer
 				: combat.magicPrayer;
+			GearItem bless = quivered(base.get(s)) ? ownedBlessing() : null;
+			if (bless != null)
+			{   // Dizana's quiver holds the arrows or bolts: the ammo slot takes a blessing too
+				items.add(bless);
+			}
 			List<Analysis.Spec> specs = specs(s);
 			GearItem spec = null;
 			for (Analysis.Spec o : specs)
@@ -942,8 +947,9 @@ final class Upgrades
 			u.dps = gain;
 			out.add(u);
 		}
-		if (set[Slot.AMMO.ordinal()] == null)
-		{   // melee, magic and ammo-free bows leave the ammo slot free: a blessing's prayer costs nothing
+		boolean quivered = quivered(set);
+		if (set[Slot.AMMO.ordinal()] == null || quivered && ownedBlessing() == null)
+		{   // melee, magic, ammo-free bows and Dizana's quiver leave the ammo slot free: a blessing's prayer is free
 			GearItem bless = null;
 			for (GearItem g : family.values())
 			{
@@ -956,7 +962,8 @@ final class Upgrades
 			if (bless != null)
 			{
 				Upgrade u = cost(label(s), Slot.AMMO.label(), Collections.emptyList(), bless, MIN_GAIN,
-					"+" + bless.prayer + " prayer in your empty ammo slot", MIN_GAIN);
+					"+" + bless.prayer + " prayer in the ammo slot " + (quivered ? "your quiver frees" : "you leave empty"),
+					MIN_GAIN);
 				u.dps = 0;
 				out.add(u);
 			}
@@ -1069,6 +1076,32 @@ final class Upgrades
 		return g.name.startsWith("Rada's");
 	}
 
+	/** Whether Dizana's quiver holds the set's arrows or bolts, which frees the ammo slot for a blessing. */
+	static boolean quivered(GearItem[] set)
+	{
+		GearItem cape = set[Slot.CAPE.ordinal()], ammo = set[Slot.AMMO.ordinal()];
+		return cape != null && cape.name.startsWith("Dizana's quiver") && ammo != null && !Loadouts.blessing(ammo);
+	}
+
+	/** Your best blessing to wear here: Rada's first, then the most prayer; null when you have none. */
+	private GearItem ownedBlessing()
+	{
+		GearItem best = null;
+		for (List<Owned> l : bySlot.values())
+		{
+			for (Owned o : l)
+			{
+				GearItem g = o.item;
+				if (Loadouts.blessing(g) && wearsHere(g)
+					&& (best == null || (rada(g) != rada(best) ? rada(g) : g.prayer > best.prayer)))
+				{
+					best = g;
+				}
+			}
+		}
+		return best;
+	}
+
 	static boolean fits(GearItem[] set, GearItem g)
 	{
 		if (Loadouts.slotOf(g) != Slot.AMMO)
@@ -1161,15 +1194,45 @@ final class Upgrades
 
 	// ---- trying gear on --------------------------------------------------------------------------------------------
 
-	/** The setup as a slot-indexed set (a two-hander in WEAPON). */
+	/**
+	 * The setup as a slot-indexed set (a two-hander in WEAPON). Beside quivered arrows or bolts the setup also lists a
+	 * blessing; the set keeps the projectile, as only it changes DPS.
+	 */
 	private static GearItem[] asSet(List<GearItem> items)
 	{
 		GearItem[] set = new GearItem[Slot.values().length];
 		for (GearItem g : items)
 		{
-			set[Loadouts.slotOf(g).ordinal()] = g;
+			int i = Loadouts.slotOf(g).ordinal();
+			if (set[i] == null || !(Loadouts.blessing(g) && !Loadouts.blessing(set[i])))
+			{
+				set[i] = g;
+			}
 		}
 		return set;
+	}
+
+	/** The blessing worn beside quivered arrows or bolts in the setup, or null. */
+	private static GearItem besideQuiver(List<GearItem> setup)
+	{
+		if (quivered(asSet(setup)))
+		{
+			for (GearItem g : setup)
+			{
+				if (Loadouts.blessing(g))
+				{
+					return g;
+				}
+			}
+		}
+		return null;
+	}
+
+	private static List<GearItem> plus(List<GearItem> items, GearItem g)
+	{
+		List<GearItem> out = new ArrayList<>(items);
+		out.add(g);
+		return Collections.unmodifiableList(out);
 	}
 
 	private static List<GearItem> asList(GearItem[] set)
@@ -1191,8 +1254,22 @@ final class Upgrades
 	 */
 	List<GearItem> tryOn(Style s, List<GearItem> setup, GearItem g)
 	{
-		GearItem[] set = loadouts.get(s).with(asSet(setup), g);
-		return set == null ? null : asList(set);
+		GearItem[] now = asSet(setup);
+		if (Loadouts.blessing(g) && quivered(now))
+		{   // the quiver keeps the arrows or bolts: the blessing goes in the ammo slot beside them
+			return plus(asList(now), g);
+		}
+		GearItem[] set = loadouts.get(s).with(now, g);
+		if (set == null)
+		{
+			return null;
+		}
+		GearItem bless = besideQuiver(setup);
+		if (bless == null && !quivered(now))
+		{
+			bless = ownedBlessing();   // the quiver just went on: your blessing joins it
+		}
+		return bless != null && quivered(set) ? plus(asList(set), bless) : asList(set);
 	}
 
 	/** The setup's DPS for the style against what the style is judged on; 0 when the style can't reach it. */

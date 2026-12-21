@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Dizana's quiver (after the tenth in-client test):
+  - With the quiver on, the equipment grid shows its extra ammo cell right of the head, as in game: the quiver holds
+    the arrows or bolts and the ammo slot takes your best blessing (Rada's first). Both cells open the ammo slot.
+  - Trying other arrows keeps the blessing; taking the quiver off drops it, putting it back brings it again. With no
+    blessing owned, one is suggested for the slot the quiver frees.
+  - Chinchompas are thrown weapons: the separate Chinchompas choice is gone and "Thrown (incl. chinchompas)" covers
+    them (they still hit against heavy ranged defence).
+
 - Kree'arra's spec and bow (after the ninth in-client test):
   - The twisted bow's scaling with the target's magic level is modelled (up to 140% accuracy and 215% damage at 250
     magic, 350 in the Chambers of Xeric); before, a Scorching bow could look better.

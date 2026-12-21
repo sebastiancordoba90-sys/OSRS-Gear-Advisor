@@ -60,7 +60,7 @@ public final class Focus
 	{
 		ANY("Any style", null), STAB("Stab", View.MELEE), SLASH("Slash", View.MELEE), CRUSH("Crush", View.MELEE),
 		BOWS("Standard (bows)", View.RANGED), CROSSBOWS("Heavy (crossbows)", View.RANGED),
-		THROWN("Light (thrown)", View.RANGED), CHINS("Chinchompas", View.RANGED),
+		THROWN("Thrown (incl. chinchompas)", View.RANGED),
 		POWERED("Powered staves", View.MAGIC), STANDARD("Standard spells", View.MAGIC),
 		ANCIENT("Ancient Magicks", View.MAGIC), ARCEUUS("Arceuus spells", View.MAGIC);
 
