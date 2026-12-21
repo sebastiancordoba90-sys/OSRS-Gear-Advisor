@@ -48,6 +48,8 @@ public final class Engine
 	private final Map<String, List<GearItem>> madeFrom = new HashMap<>();   // material name → gear made from it
 	private final Map<String, GearItem> byName = new HashMap<>();           // item name → item (recipe parts)
 	private final Set<Integer> cosmetic = new HashSet<>();                  // ornamented or recoloured copies
+	private final Map<String, GearItem> working = new HashMap<>();          // page → a working copy you can get
+	private final Map<String, GearItem> anyCopy = new HashMap<>();          // page → any copy you can get
 
 	public Engine(Dataset ds)
 	{
@@ -82,6 +84,18 @@ public final class Engine
 					{
 						madeFrom.computeIfAbsent(m, k -> new ArrayList<>(1)).add(item);
 					}
+				}
+			}
+		}
+		for (int i = 0; i < ds.size(); i++)
+		{
+			GearItem g = ds.at(i);
+			if (g.tradeable || g.sources.length > 0)
+			{
+				anyCopy.putIfAbsent(g.page(), g);
+				if (!worn(g))
+				{
+					working.putIfAbsent(g.page(), g);
 				}
 			}
 		}
@@ -135,6 +149,37 @@ public final class Engine
 	{
 		return b != null && b != a && a.slot == b.slot && Arrays.equals(a.atk, b.atk) && Arrays.equals(a.def, b.def)
 			&& a.str == b.str && a.rstr == b.rstr && a.mdmg == b.mdmg && a.prayer == b.prayer && a.speed == b.speed;
+	}
+
+	private static final Pattern WORN = Pattern.compile("\\((damaged|broken|uncharged|inactive|empty)\\)",
+		Pattern.CASE_INSENSITIVE);
+
+	/** A damaged, broken, uncharged, inactive or empty copy. */
+	static boolean worn(GearItem g)
+	{
+		return g.name.indexOf('(') >= 0 && WORN.matcher(g.name).find();
+	}
+
+	/**
+	 * Whether it's worth suggesting: it can be bought or the Wiki says how to get it, and it isn't a damaged or
+	 * uncharged copy of an item whose working copy can be got. When only the uncharged copy can be had ("Eye of Ayak
+	 * (uncharged)", dropped by Doom), that copy is the one to get. Bounty Hunter copies ("(bh)") never are.
+	 */
+	boolean obtainable(GearItem g)
+	{
+		return (g.tradeable || g.sources.length > 0) && (!worn(g) || !working.containsKey(g.page()))
+			&& !g.name.contains("(bh");
+	}
+
+	/** g when it can be got; else the copy on its page that can (the uncharged one for a charged staff); or null. */
+	GearItem obtainableCopy(GearItem g)
+	{
+		if (g == null || obtainable(g))
+		{
+			return g;
+		}
+		GearItem w = working.get(g.page());
+		return w != null ? w : anyCopy.get(g.page());
 	}
 
 	/** An ornamented or recoloured copy of another item (see {@link #isCosmetic}). */
@@ -300,6 +345,7 @@ public final class Engine
 		Map<String, List<Analysis.Track>> tracks = Collections.emptyMap();
 		List<Upgrade> overall = Collections.emptyList();
 		List<String> wiki = Collections.emptyList();
+		java.util.function.BiFunction<String, Slot, Progression> paths = null;
 		if (player.levelsKnown())
 		{
 			Set<Integer> ownedIds = new HashSet<>();
@@ -322,10 +368,18 @@ public final class Engine
 			tracks = Collections.unmodifiableMap(r.tracks);
 			overall = Collections.unmodifiableList(r.overall);
 			wiki = Collections.unmodifiableList(u.wikiStyles());
+			paths = (style, slot) ->
+			{
+				synchronized (u)
+				{
+					return u.progression(Dps.Style.valueOf(style.toUpperCase(java.util.Locale.ROOT)), slot);
+				}
+			};
 		}
 		Analysis a = new Analysis(player, Collections.unmodifiableMap(gear), Collections.unmodifiableList(redundant),
 			Collections.unmodifiableList(kept), setups, upgrades, tracks, overall, cash, focus);
 		a.wikiTables = wiki;
+		a.paths = paths;
 		return a;
 	}
 
@@ -441,11 +495,15 @@ public final class Engine
 
 	private static final String CHARGED = "charged";
 
-	/** What fires it: "arrow", "bolt", "javelin", "dart", ... or the item's own name for blessings and the rest. */
+	/**
+	 * What fires it: "arrow", "bolt", "javelin", "dart", ... or the item's own name for blessings and the rest. Bolts
+	 * that only one crossbow fires (antler, kebbit, bone, ascension, bolt racks) are classes of their own.
+	 */
 	static String ammoClass(GearItem g)
 	{
 		String n = g.name.toLowerCase();
-		for (String c : new String[]{"arrow", "bolt", "javelin", "dart", "knife", "thrownaxe", "chinchompa", "brutal"})
+		for (String c : new String[]{"antler bolt", "kebbit bolt", "bone bolt", "ascension bolt", "bolt rack", "arrow",
+			"bolt", "javelin", "dart", "knife", "thrownaxe", "chinchompa", "brutal"})
 		{
 			if (n.contains(c))
 			{
@@ -453,6 +511,13 @@ public final class Engine
 			}
 		}
 		return n;
+	}
+
+	/** Whether it's something a bow or crossbow fires: arrows, bolts, javelins. */
+	static boolean projectile(GearItem g)
+	{
+		String n = g.name.toLowerCase();
+		return n.contains("arrow") || n.contains("bolt") || n.contains("javelin") || n.contains("brutal");
 	}
 
 	/**

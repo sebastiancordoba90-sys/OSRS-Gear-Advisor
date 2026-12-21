@@ -5,6 +5,7 @@ import com.gearadvisor.data.Slot;
 import com.gearadvisor.engine.Activity;
 import com.gearadvisor.engine.Analysis;
 import com.gearadvisor.engine.Focus;
+import com.gearadvisor.engine.Progression;
 import com.gearadvisor.engine.Purpose;
 import com.gearadvisor.engine.Upgrade;
 import java.awt.BorderLayout;
@@ -28,6 +29,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import javax.swing.SwingUtilities;
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
 import javax.swing.JButton;
@@ -112,6 +114,7 @@ public final class GearPanel extends PluginPanel
 	private final Map<String, Slot> chosenSlot = new HashMap<>();   // per combat style
 	private final Set<String> open = new HashSet<>();               // cards showing their details
 	private final Set<Integer> finding = new LinkedHashSet<>();     // item ids picked out in the bank
+	private ProgressionWindow tree;                                 // made the first time a slot's path is opened
 
 	public GearPanel(ItemManager items)
 	{
@@ -472,7 +475,7 @@ public final class GearPanel extends PluginPanel
 			if (focus.view.style())
 			{
 				filters.add(Look.gap(3));
-				filters.add(labelled(focus.view == Focus.View.MAGIC ? "Casting" : "Weapon", weapon));
+				filters.add(labelled("Attack style", weapon));
 			}
 			filters.add(Look.gap(2));
 			filters.add(Look.hint(judgedOn()));
@@ -938,13 +941,18 @@ public final class GearPanel extends PluginPanel
 		{
 			chosenSlot.put(style, s);
 			fillUpgrades();
+			showTree(a, style, s);
 		}));
-		upgrades.add(Look.hint(tracks.isEmpty() ? "No upgrade with a known cost fits your filters."
-			: "Green arrow: that slot has an upgrade. Click a slot to see its steps."));
+		upgrades.add(Look.hint((tracks.isEmpty() ? "No upgrade with a known cost fits your filters. "
+			: "Green arrow: that slot has an upgrade. ") + "Click a slot for its whole progression."));
 
 		if (shown != null)
 		{
+			Slot treeSlot = shown;
 			upgrades.add(Look.heading(shown.label() + " upgrades"));
+			upgrades.add(buttons(button("Progression tree", "The whole path for this slot, from where you are to "
+				+ "the best in slot", () -> showTree(a, style, treeSlot))));
+			upgrades.add(Look.gap(4));
 			Analysis.Track t = bySlot.get(shown);
 			if (t == null)
 			{
@@ -965,6 +973,21 @@ public final class GearPanel extends PluginPanel
 			}
 		}
 		unlocks(a.upgrades.getOrDefault(style, Collections.emptyList()));
+	}
+
+	/** Opens (or refreshes) the progression window for one style's slot. */
+	private void showTree(Analysis a, String style, Slot slot)
+	{
+		Progression p = a.progression(style, slot);
+		if (p == null)
+		{
+			return;
+		}
+		if (tree == null)
+		{
+			tree = new ProgressionWindow(SwingUtilities.getWindowAncestor(this), items, id -> find(List.of(id)));
+		}
+		tree.show(p);
 	}
 
 	/** "Weapon" → WEAPON; tracks are named by slot label. */

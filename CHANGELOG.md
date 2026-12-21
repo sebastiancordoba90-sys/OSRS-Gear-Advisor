@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Progression trees (after the fourth in-client test):
+  - Clicking a slot (or *Progression tree*) opens a window with that slot's whole path, weakest step to best in slot:
+    DPS bands of items in your best set, or the Wiki's tiers for a searched monster. It marks where you are and what
+    you own, and shows each item's price or how to get it and the levels or quests you still need. Clicking an owned
+    item finds it in the bank; any other opens its Wiki page.
+  - Ammo must fit the weapon everywhere, the Wiki's tables included: a Hunters' sunlight crossbow is offered only antler
+    bolts. Antler, kebbit, bone and ascension bolts and bolt racks are ammo classes of their own.
+  - An item only obtainable uncharged is suggested as that copy (Eye of Ayak (uncharged), dropped by Doom). Bounty
+    Hunter copies never are.
+  - The Fire cape and Infernal cape count as rewards from TzTok-Jad and TzKal-Zuk, so they're suggested.
+  - The filter for stab/slash/crush, bows/crossbows/thrown and spellbooks is called *Attack style*.
+
 - Fight-aware advice (after the third in-client test):
   - Ornamented copies are never suggested (*(or)*, *(o)*, *(g)*, *(t)*, recolours), nor damaged, broken or uncharged
     ones.

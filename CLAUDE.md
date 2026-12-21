@@ -58,7 +58,7 @@ not, sell these from the slot to pay for it". No merching or crafting-margin cha
 | Best owned set per style | `engine/Loadouts.java` |
 | Upgrade candidates, cost paths (GE first, shop, make only when unbuyable, drop effort), stacks, slot tracks, picks, Overall order, affordability | `engine/Upgrades.java`; one result in `Upgrade.java`, tracks in `Analysis.Track`; price snapshot in `Prices.java` |
 | What selling an item brings in (GE after tax, alch; only tradeables are ever suggested) | `engine/Worth.java` (Sell tab and slot sales alike) |
-| Upgrades tab filters (Combat: target, type, on task, searched monster, style, weapon or spellbook; Skilling: skill, activity) | `engine/Focus.java`; activities per skill in `engine/Activity.java`; stored as hidden settings `focus*`; boxes and the monster search in `ui/GearPanel.java` |
+| Upgrades tab filters (Combat: target, type, on task, searched monster, style, attack style; Skilling: skill, activity) | `engine/Focus.java`; activities per skill in `engine/Activity.java`; stored as hidden settings `focus*`; boxes and the monster search in `ui/GearPanel.java` |
 | Monsters per content focus, bosses (Wiki category `BOSS_SEARCH`), elemental weakness, styles that can hit them, chosen boss phases | `pipeline/curated/monsters.json`, read by `Monsters.kt`; `data/Monster.java` |
 | The Wiki's recommended equipment per monster (`recs`: style, label, slot → tiers; worn copies mapped to the working item) | `monsterRecs` in `Progression.kt`, ids in `Main.kt`; `data/Rec.java`; used by `Upgrades.byWiki` |
 | Dismantle flag (Wiki infobox options, via search) | `WikiClient.searchTitles`, `DISMANTLE_SEARCH` in `Main.kt`; `GearItem.dismantles` |
@@ -66,6 +66,7 @@ not, sell these from the slot to pay for it". No merching or crafting-margin cha
 | Engine fixture banks (every account mode) | `src/test/java/com/gearadvisor/engine/EngineTest.java` |
 | DPS hand-worked cases; the Wiki calculator's own cases; upgrade paths with made-up prices; fight-aware rules (ornaments, ammo, hybrids, types, spellbooks, bosses, Wiki recs) | `DpsTest.java`, `CalculatorCasesTest.java`, `UpgradesTest.java`, `TargetsTest.java` |
 | Side panel (tabs: Upgrades, Sell, Gear) | `ui/GearPanel.java`; colours and widgets in `ui/Look.java` (Swing HTML counts a CSS px as 4/3 of a pixel: `Look.text` corrects it); equipment grid in `ui/EquipmentGrid.java` |
+| Progression tree per style and slot (DPS bands, or the Wiki's tiers for a searched monster; built on demand) | `Upgrades.progression` → `engine/Progression.java`, reached through `Analysis.progression`; window in `ui/ProgressionWindow.java` |
 | The bundled dataset | `src/main/resources/com/gearadvisor/dataset.json` (written by the pipeline; never edit by hand) |
 | Hub manifest; Hub icon | `runelite-plugin.properties`; `icon.png` (48×72, drawn in code, no game art) |
 | Release steps, in-client checklist, Hub rules self-review, data refresh routine | `docs/RELEASE.md` |

@@ -210,6 +210,80 @@ public class TargetsTest
 		assertTrue(melee.items.toString(), melee.items.stream().anyMatch(g -> g.name.equals("Oathplate legs")));
 	}
 
+	@Test
+	public void aCrossbowIsOnlyOfferedBoltsItCanFire()
+	{
+		assertEquals("antler bolt", Engine.ammoClass(item("Moonlight antler bolts")));
+		assertEquals("ascension bolt", Engine.ammoClass(item("Diamond ascension bolts")));
+		for (String monster : new String[]{null, "Doom of Mokhaiotl"})
+		{
+			Analysis a = analyse(focus(Focus.View.RANGED, monster), "Hunters' sunlight crossbow",
+				"Sunlight antler bolts");
+			for (Analysis.Track t : a.tracks.get("Ranged"))
+			{
+				for (Upgrade u : t.rungs)
+				{
+					if (Loadouts.slotOf(u.target) == Slot.AMMO)
+					{
+						assertTrue(monster + ": " + u.target, u.target.name.contains("antler bolts"));
+					}
+				}
+			}
+			Progression p = a.progression("Ranged", Slot.AMMO);
+			for (Progression.Step st : p.steps)
+			{
+				for (Progression.Node n : st.nodes)
+				{
+					assertTrue(monster + " tree: " + n, n.item.name.contains("antler bolts"));
+				}
+			}
+		}
+	}
+
+	@Test
+	public void anItemOnlyGotUnchargedIsStillSuggested()
+	{
+		GearItem eye = byName("Eye of Ayak (uncharged)");
+		assertTrue(engine.obtainable(eye));
+		assertFalse("its charged copy can't be bought or looted", engine.obtainable(item("Eye of Ayak")));
+		assertFalse("a damaged copy with a working one to get", engine.obtainable(byName("Torva platelegs (damaged)")));
+		Analysis a = analyse(focus(Focus.View.MAGIC, null), "Trident of the Swamp");
+		Progression p = a.progression("Magic", Slot.WEAPON);
+		assertTrue(p.toString(), p.steps.stream().anyMatch(st -> st.nodes.stream()
+			.anyMatch(n -> n.item.page().equals("Eye of Ayak"))));
+	}
+
+	@Test
+	public void aSlotsProgressionClimbsToTheBestInSlotAndMarksWhereYouAre()
+	{
+		Analysis a = analyse(focus(Focus.View.MELEE, null), "Abyssal whip", "Dragon defender", "Fire cape");
+		Progression p = a.progression("Melee", Slot.WEAPON);
+		assertTrue(p.toString(), p.here >= 0 && p.here < p.steps.size() - 1);
+		assertTrue(p.steps.get(p.here).nodes.stream().anyMatch(n -> n.worn && n.item.name.equals("Abyssal whip")));
+		double last = Double.NEGATIVE_INFINITY;
+		for (Progression.Step st : p.steps)
+		{
+			double best = st.nodes.stream().filter(n -> !n.owned).mapToDouble(n -> n.gain).max().orElse(last);
+			assertTrue(p.toString(), best >= last - 0.02);
+			last = Math.max(last, best);
+			for (Progression.Node n : st.nodes)
+			{
+				assertFalse(n.toString(), engine.cosmetic(n.item));
+			}
+		}
+		Progression cape = a.progression("Melee", Slot.CAPE);
+		assertTrue(cape.toString(), cape.steps.get(cape.steps.size() - 1).nodes.stream()
+			.anyMatch(n -> n.item.page().startsWith("Infernal cape")));
+		Progression doomWeapon = analyse(focus(Focus.View.RANGED, "Doom of Mokhaiotl"), "Armadyl crossbow")
+			.progression("Ranged", Slot.WEAPON);
+		assertTrue(doomWeapon.basis, doomWeapon.basis.contains("Wiki"));
+		assertEquals("Wiki's best", doomWeapon.steps.get(doomWeapon.steps.size() - 1).label);
+		for (Progression.Step st : p.steps)
+		{
+			assertTrue(st.toString(), st.nodes.stream().noneMatch(n -> n.item.name.contains("(bh")));
+		}
+	}
+
 	// ---- helpers ---------------------------------------------------------------------------------------------------
 
 	private static Focus focus(Focus.View v, String monster)

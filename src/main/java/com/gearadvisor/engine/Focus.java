@@ -58,8 +58,9 @@ public final class Focus
 	/** What one combat style fights with: melee by attack type, ranged by weapon, magic by spellbook or staff. */
 	public enum Weapon
 	{
-		ANY("Any", null), STAB("Stab", View.MELEE), SLASH("Slash", View.MELEE), CRUSH("Crush", View.MELEE),
-		BOWS("Bows", View.RANGED), CROSSBOWS("Crossbows", View.RANGED), THROWN("Thrown", View.RANGED),
+		ANY("Any style", null), STAB("Stab", View.MELEE), SLASH("Slash", View.MELEE), CRUSH("Crush", View.MELEE),
+		BOWS("Standard (bows)", View.RANGED), CROSSBOWS("Heavy (crossbows)", View.RANGED),
+		THROWN("Light (thrown)", View.RANGED),
 		POWERED("Powered staves", View.MAGIC), STANDARD("Standard spells", View.MAGIC),
 		ANCIENT("Ancient Magicks", View.MAGIC), ARCEUUS("Arceuus spells", View.MAGIC);
 

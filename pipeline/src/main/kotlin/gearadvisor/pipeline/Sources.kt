@@ -43,6 +43,16 @@ fun parseRarity(s: String?): Double? {
 private fun JsonObject.inner(key: String): JsonObject? =
     text(key)?.let { runCatching { lenient.parseToJsonElement(it).jsonObject }.getOrNull() }
 
+/**
+ * Activity rewards the Wiki has no drop row for, by item: the boss that ends the activity, which always gives it. Without
+ * a source these would look unobtainable and never be suggested.
+ */
+val REWARDS = mapOf("Fire cape" to "TzTok-Jad", "Infernal cape" to "TzKal-Zuk")
+
+/** Drop sources keyed by the dropped item's name, with the [REWARDS] added. */
+fun withRewards(drops: Map<String, List<Source>>): Map<String, List<Source>> =
+    drops + REWARDS.mapValues { (item, boss) -> drops[item].orEmpty() + Source(t = "drop", from = boss, p = 1.0) }
+
 /** Drop sources keyed by the dropped item's name. */
 fun dropSources(rows: List<JsonObject>): Map<String, List<Source>> {
     val out = HashMap<String, MutableList<Source>>()

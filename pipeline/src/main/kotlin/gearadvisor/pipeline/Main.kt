@@ -56,8 +56,8 @@ fun main(args: Array<String>) {
     if (metal.disagreements.isNotEmpty()) println("         metal rule disagrees: " + metal.disagreements.take(12).joinToString("; "))
 
     // 3. Where items come from
-    val drops = dropSources(wiki.bucket("dropsline", listOf("page_name", "item_name", "drop_json")))
-        .mapValues { (_, l) -> l.filter { s -> s.from == null || !OTHER_MODE.containsMatchIn(s.from) } }
+    val drops = withRewards(dropSources(wiki.bucket("dropsline", listOf("page_name", "item_name", "drop_json")))
+        .mapValues { (_, l) -> l.filter { s -> s.from == null || !OTHER_MODE.containsMatchIn(s.from) } })
     val shops = shopSources(wiki.bucket("storeline", listOf("page_name", "sold_by", "sold_item", "store_currency", "sold_item_json")))
     val makes = makeSources(wiki.bucket("recipe", listOf("page_name", "production_json")))
     // pages whose infobox offers "Dismantle" (faceguard, godswords, ornament kits): the parts can be sold instead

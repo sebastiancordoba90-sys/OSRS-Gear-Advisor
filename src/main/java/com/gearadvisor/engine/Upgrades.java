@@ -629,8 +629,8 @@ final class Upgrades
 			{
 				for (int id : tiers[i])
 				{
-					GearItem g = ds.get(id);
-					if (g == null || ownedPages.contains(g.page()) || !player.canWear(g) || !obtainable(g)
+					GearItem g = en.obtainableCopy(ds.get(id));
+					if (g == null || ownedPages.contains(g.page()) || !player.canWear(g)
 						|| en.cosmetic(g))
 					{
 						continue;
@@ -655,11 +655,11 @@ final class Upgrades
 				{
 					continue;
 				}
-				double after = lo.dps(trial);
-				if (slot == Slot.AMMO && s == Style.RANGED && after <= 1e-9)
+				if (s == Style.RANGED && !fits(trial, g))
 				{
-					continue;   // the Wiki's arrows for someone with a crossbow, or the other way round
+					continue;   // the Wiki's bolts for someone whose crossbow can't fire them
 				}
+				double after = lo.dps(trial);
 				double dps = (after - before) / Math.max(before, 0.5);
 				if (yours == tiers.length && tier > 0 && dps <= MIN_GAIN
 					&& set[slot.ordinal()] != null)
@@ -674,6 +674,16 @@ final class Upgrades
 			}
 		}
 		return out;
+	}
+
+	/**
+	 * Whether ranged ammo (arrows, bolts, javelins, tar: anything with ranged bonuses) is what the set's weapon fires;
+	 * blessings and other ammo-slot items always fit.
+	 */
+	static boolean fits(GearItem[] set, GearItem g)
+	{
+		return Loadouts.slotOf(g) != Slot.AMMO || !Engine.projectile(g) && g.rstr == 0 && g.atk[GearItem.RANGED] <= 0
+			|| Dps.firesAmmo(set[Slot.WEAPON.ordinal()], g);
 	}
 
 	/** What the trial set no longer wears from the set: the weapon and shield a two-hander replaces, the old ammo. */
@@ -709,17 +719,10 @@ final class Upgrades
 		return family;
 	}
 
-	/**
-	 * An untradeable item the Wiki gives no way to get is noise, not an upgrade; so is a damaged, broken or uncharged
-	 * copy (the working one is suggested instead).
-	 */
-	private static boolean obtainable(GearItem g)
+	private boolean obtainable(GearItem g)
 	{
-		return (g.tradeable || g.sources.length > 0) && (g.name.indexOf('(') < 0 || !WORN.matcher(g.name).find());
+		return en.obtainable(g);
 	}
-
-	private static final java.util.regex.Pattern WORN = java.util.regex.Pattern.compile(
-		"\\((damaged|broken|uncharged|inactive|empty)\\)", java.util.regex.Pattern.CASE_INSENSITIVE);
 
 	private static Purpose.Role role(Style s)
 	{
@@ -751,6 +754,270 @@ final class Upgrades
 			return pa > 0 ? a : b;
 		}
 		return !a.name.equals(a.page()) && b.name.equals(b.page()) ? b : a;
+	}
+
+	// ---- progression tree ------------------------------------------------------------------------------------------
+
+	private static final int TREE_ALTERNATIVES = 4;   // items shown per step besides the ones you own
+	private static final int TREE_EARLIER = 2;        // steps kept below the one you're on
+	private static final int TREE_BANDS = 10;         // about this many steps from an empty slot to the best
+
+	/**
+	 * The slot's whole progression for a style. With a searched monster whose Wiki table covers the slot: that table's
+	 * tiers. Otherwise every item that does the style's job there (that you own, or that can be got), banded by the DPS
+	 * it gives in your best set against the monsters you're judged on; by its bonuses for the style when nothing there
+	 * changes DPS. Projectiles your weapon can't fire, ornaments and damaged copies are left out.
+	 */
+	Progression progression(Style s, Slot slot)
+	{
+		Loadouts lo = loadouts.get(s);
+		GearItem[] set = base.get(s);
+		GearItem worn = set[slot.ordinal()];
+		GearItem weapon = set[Slot.WEAPON.ordinal()];
+		Rec rec = rec(s);
+		Monster one = searched();
+		String against = one != null ? one.name : focus.type != null ? focus.type + "s"
+			: focus.target == Focus.Target.BOSSES ? "bosses" : focus.target == Focus.Target.OTHERS ? "monsters"
+			: "the reference monsters";
+		if (slot == Slot.SHIELD && weapon != null && weapon.slot == Slot.TWO_HANDED)
+		{
+			return new Progression(label(s), slot.label(), "DPS vs " + against, Collections.emptyList(), -1, 0,
+				"Your " + weapon.name + " is two-handed: no shield goes with it.");
+		}
+		if (rec != null && rec.covers(slot))
+		{
+			return wikiTree(s, slot, rec, one.name);
+		}
+		Purpose.Role role = role(s);
+		Map<String, GearItem> byPage = new LinkedHashMap<>();
+		for (int i = 0; i < ds.size(); i++)
+		{
+			GearItem g = ds.at(i);
+			if (Loadouts.slotOf(g) != slot || !hasRole(g, role) || en.cosmetic(g)
+				|| s == Style.RANGED && !fits(set, g))
+			{
+				continue;
+			}
+			boolean own = ownedIds.contains(g.id);
+			if (g != worn && (Engine.worn(g) ? !obtainable(g) : !own && !obtainable(g)))
+			{
+				continue;   // a damaged copy only when it's the one you can get (an uncharged Eye of Ayak)
+			}
+			byPage.merge(g.page(), g, (a, b) -> a == worn || ownedIds.contains(a.id) ? a
+				: b == worn || ownedIds.contains(b.id) ? b : preferred(a, b));
+		}
+		if (worn != null)
+		{
+			byPage.put(worn.page(), worn);
+		}
+		GearItem[] bare = set.clone();
+		bare[slot.ordinal()] = null;
+		double now = baseDps.get(s), empty = lo.dps(bare);
+		List<Object[]> scored = new ArrayList<>();   // {item, dps, styleScore}
+		double topDps = empty, topScore = 0;
+		for (GearItem g : byPage.values())
+		{
+			GearItem[] trial = g == worn ? set : lo.with(set, g);
+			if (trial == null)
+			{
+				continue;
+			}
+			double d = lo.dps(trial), sc = Math.max(0, Roles.styleScore(g, s.key));
+			if (d < empty - 1e-9 && !ownedIds.contains(g.id) && g != worn)
+			{
+				continue;   // worse than leaving the slot empty
+			}
+			scored.add(new Object[]{g, d, sc});
+			topDps = Math.max(topDps, d);
+			topScore = Math.max(topScore, sc);
+		}
+		boolean byDps = (topDps - empty) / Math.max(empty, 0.5) > 0.004;
+		double top = byDps ? topDps - empty : topScore;
+		scored.sort(Comparator.comparingDouble((Object[] o) -> byDps ? (double) o[1] : (double) o[2])
+			.thenComparingDouble(o -> (double) o[2]));
+		double band = Math.max(top / TREE_BANDS, 1e-9);
+		List<List<Object[]>> bands = new ArrayList<>();
+		double start = Double.NEGATIVE_INFINITY;
+		for (Object[] o : scored)
+		{
+			double v = byDps ? (double) o[1] - empty : (double) o[2];
+			if (bands.isEmpty() || v > start + band)
+			{
+				bands.add(new ArrayList<>());
+				start = v;
+			}
+			bands.get(bands.size() - 1).add(o);
+		}
+		int here = -1;
+		for (int i = 0; i < bands.size() && worn != null; i++)
+		{
+			for (Object[] o : bands.get(i))
+			{
+				if (o[0] == worn)
+				{
+					here = i;
+				}
+			}
+		}
+		int first = here < 0 ? 0 : Math.max(0, here - TREE_EARLIER);
+		List<Progression.Step> steps = new ArrayList<>();
+		for (int i = first; i < bands.size(); i++)
+		{
+			List<Object[]> b = bands.get(i);
+			b.sort(Comparator.comparingDouble((Object[] o) -> byDps ? -(double) o[1] : -(double) o[2])
+				.thenComparingDouble(o -> -(double) o[2]));
+			List<Progression.Node> nodes = new ArrayList<>();
+			int more = 0, others = 0;
+			for (Object[] o : b)
+			{
+				GearItem g = (GearItem) o[0];
+				boolean own = ownedIds.contains(g.id) || ownedPages.contains(g.page());
+				if (!own && others >= TREE_ALTERNATIVES)
+				{
+					more++;
+					continue;
+				}
+				others += own ? 0 : 1;
+				nodes.add(node(g, own, g == worn, ((double) o[1] - now) / Math.max(now, 0.5)));
+			}
+			double low = ((double) b.get(b.size() - 1)[1] - now) / Math.max(now, 0.5);
+			double high = ((double) b.get(0)[1] - now) / Math.max(now, 0.5);
+			boolean last = i == bands.size() - 1;
+			String label = (last ? "Best in slot" : "Step " + (i + 1)) + (byDps ? gainRange(low, high) : "");
+			steps.add(new Progression.Step(label, Collections.unmodifiableList(nodes), more));
+		}
+		String note = byDps ? null : "Nothing here changes your " + s.key + " DPS against " + against
+			+ ": ranked by the slot's " + s.key + " bonuses, defence and prayer.";
+		return new Progression(label(s), slot.label(), "DPS vs " + against, Collections.unmodifiableList(steps),
+			here < 0 ? -1 : here - first, first, note);
+	}
+
+	/** " · +3% to +5% DPS", " · as now". */
+	private static String gainRange(double lo, double hi)
+	{
+		if (Math.abs(hi) < 0.005 && Math.abs(lo) < 0.005)
+		{
+			return " · as now";
+		}
+		String a = pct(lo), b = pct(hi);
+		return " · " + (a.equals(b) ? b : a + " to " + b) + " DPS";
+	}
+
+	private static String pct(double f)
+	{
+		return String.format("%+.0f%%", f * 100);
+	}
+
+	/** The searched monster's Wiki table for a slot as a tree: its tiers, weakest first. */
+	private Progression wikiTree(Style s, Slot slot, Rec rec, String monster)
+	{
+		Loadouts lo = loadouts.get(s);
+		GearItem[] set = base.get(s);
+		GearItem worn = set[slot.ordinal()];
+		double now = baseDps.get(s);
+		int[][] tiers = rec.tiers(slot);
+		List<Progression.Step> steps = new ArrayList<>();
+		int here = -1;
+		boolean skipped = false;
+		for (int i = tiers.length - 1; i >= 0; i--)
+		{
+			Map<String, GearItem> byPage = new LinkedHashMap<>();
+			for (int id : tiers[i])
+			{
+				GearItem g = ds.get(id);
+				if (g == null || en.cosmetic(g))
+				{
+					continue;
+				}
+				if (!ownedPages.contains(g.page()))
+				{
+					g = en.obtainableCopy(g);
+					if (g == null)
+					{
+						continue;
+					}
+				}
+				if (s == Style.RANGED && !fits(set, g))
+				{
+					skipped = true;
+					continue;
+				}
+				byPage.merge(g.page(), g, (a, b) -> ownedIds.contains(a.id) ? a : ownedIds.contains(b.id) ? b
+					: preferred(a, b));
+			}
+			List<Progression.Node> nodes = new ArrayList<>();
+			for (GearItem g : byPage.values())
+			{
+				boolean own = ownedPages.contains(g.page());
+				boolean isWorn = worn != null && worn.page().equals(g.page());
+				GearItem[] trial = isWorn ? set : lo.with(set, g);
+				double gain = trial == null ? Double.NaN : (lo.dps(trial) - now) / Math.max(now, 0.5);
+				nodes.add(node(g, own, isWorn, gain));
+				if (own && player.canWear(g))
+				{
+					here = steps.size();
+				}
+			}
+			if (nodes.isEmpty())
+			{
+				continue;
+			}
+			nodes.sort(Comparator.comparing((Progression.Node n) -> !n.owned));
+			steps.add(new Progression.Step(i == 0 ? "Wiki's best" : "Wiki tier " + (i + 1) + " of " + tiers.length,
+				Collections.unmodifiableList(nodes), 0));
+		}
+		GearItem weapon = set[Slot.WEAPON.ordinal()];
+		String note = (here < 0 ? "Nothing you own is in the Wiki's table for this slot. " : "")
+			+ (skipped ? "Ammo your " + (weapon == null ? "weapon" : weapon.name) + " can't fire is left out." : "");
+		return new Progression(label(s), slot.label(), "The Wiki's recommended gear vs " + monster,
+			Collections.unmodifiableList(steps), here, 0, note.isEmpty() ? null : note.trim());
+	}
+
+	/** A tree node: what it costs (GE price, else how it's got) and what you still need to wear it. */
+	private Progression.Node node(GearItem g, boolean own, boolean worn, double gain)
+	{
+		String cost;
+		int p = g.tradeable ? prices.buy(g.id) : 0;
+		if (own)
+		{
+			cost = "You have it";
+		}
+		else if (p > 0)
+		{
+			cost = Upgrade.gp(p) + " on the GE";
+		}
+		else if (g.sources.length > 0)
+		{
+			Source src = g.sources[0];
+			cost = src.type == Source.Type.DROP ? "Drop: " + src.from
+				: src.type == Source.Type.SHOP ? "Shop: " + src.from + (src.price > 0 ? " (" + src.price + " "
+				+ src.currency + ")" : "")
+				: "Make" + (src.materials.length > 0 ? " from " + String.join(", ", src.materials) : "");
+		}
+		else
+		{
+			cost = g.tradeable ? "No GE price yet" : "Untradeable";
+		}
+		StringBuilder needs = new StringBuilder();
+		for (int i = 0; i < g.reqSkills.length; i++)
+		{
+			if (player.level(g.reqSkills[i]) < g.reqLevels[i])
+			{
+				needs.append(needs.length() == 0 ? "" : ", ").append(g.reqLevels[i]).append(' ')
+					.append(Skills.NAMES[g.reqSkills[i]]);
+			}
+		}
+		if (player.questsDone != null)
+		{
+			for (String q : g.quests)
+			{
+				if (!player.questsDone.contains(q))
+				{
+					needs.append(needs.length() == 0 ? "" : ", ").append(q);
+				}
+			}
+		}
+		return new Progression.Node(g, own, worn, gain, cost, needs.length() == 0 ? null : needs.toString());
 	}
 
 	// ---- skilling --------------------------------------------------------------------------------------------------

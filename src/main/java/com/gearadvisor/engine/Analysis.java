@@ -42,6 +42,15 @@ public final class Analysis
 		return wikiTables;
 	}
 
+	/** Builds a slot's progression tree on demand ("Melee", WEAPON); null when levels aren't known yet. */
+	java.util.function.BiFunction<String, com.gearadvisor.data.Slot, Progression> paths;
+
+	/** The whole progression for one combat style's slot, weakest step first; null when it can't be worked out. */
+	public Progression progression(String style, com.gearadvisor.data.Slot slot)
+	{
+		return paths == null ? null : paths.apply(style, slot);
+	}
+
 	Analysis(PlayerState player, Map<Slot, List<Owned>> gear, List<Suggestion> redundant, List<Suggestion> kept,
 		List<Setup> setups, Map<String, List<Upgrade>> upgrades)
 	{
