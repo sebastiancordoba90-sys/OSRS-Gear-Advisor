@@ -126,14 +126,14 @@ final class Dps
 	{
 		final int[] atk = new int[5];
 		int str, rstr, mdmgTenths;
-		GearItem weapon, head, neck;
-		private String[] lower;   // weapon, head, neck names in lower case: made once, when a target bonus needs them
+		GearItem weapon, head, neck, ammo, ring;   // ammo: only what the weapon fires
+		private String[] lower;   // weapon, head, neck, ammo, ring names in lower case: made when a target bonus needs them
 
 		String[] lower()
 		{
 			if (lower == null)
 			{
-				lower = new String[]{low(weapon), low(head), low(neck)};
+				lower = new String[]{low(weapon), low(head), low(neck), low(ammo), low(ring)};
 			}
 			return lower;
 		}
@@ -148,11 +148,16 @@ final class Dps
 			weapon = set[Slot.WEAPON.ordinal()];
 			head = set[Slot.HEAD.ordinal()];
 			neck = set[Slot.NECK.ordinal()];
+			ring = set[Slot.RING.ordinal()];
 			for (GearItem g : set)
 			{
 				if (g == null || (g.slot == Slot.AMMO && style == Style.RANGED && !firesAmmo(weapon, g)))
 				{
 					continue;
+				}
+				if (g.slot == Slot.AMMO)
+				{
+					ammo = g;
 				}
 				for (int i = 0; i < 5; i++)
 				{
@@ -348,6 +353,18 @@ final class Dps
 			}
 		}
 		return best;
+	}
+
+	/** Whether the weapon needs ammunition: bows (but the crystal family) and crossbows. */
+	static boolean needsAmmo(GearItem weapon)
+	{
+		if (weapon == null || !(weapon.style.equals("Bow") || weapon.style.equals("Crossbow")))
+		{
+			return false;
+		}
+		String w = weapon.name.toLowerCase();
+		return !(w.startsWith("crystal bow") || w.startsWith("bow of faerdhinen") || w.startsWith("craw's bow")
+			|| w.startsWith("webweaver bow") || w.startsWith("venator bow"));
 	}
 
 	/** Whether the weapon fires this ammunition: bows arrows, crossbows bolts, ballistae javelins; the rest none. */
@@ -668,6 +685,37 @@ final class Dps
 	// ---- target bonuses --------------------------------------------------------------------------------------------
 
 	private static final double[] NO_BONUS = {1, 1};
+	private static final double[] CANT_HURT = {0, 0};
+
+	/** {accuracy, damage} of a vampyrebane weapon against vampyres, or null for any other weapon. */
+	private static double[] vampyrebane(Style style, String w)
+	{
+		if (style == Style.RANGED)
+		{
+			return w.startsWith("blisterwood stake") ? new double[]{1.25, 1.25} : null;
+		}
+		if (style != Style.MELEE)
+		{
+			return null;
+		}
+		if (w.startsWith("sunspear"))
+		{
+			return new double[]{1.25, 1.5};
+		}
+		if (w.startsWith("hallowed flail"))
+		{
+			return new double[]{1.25, 1.25};
+		}
+		if (w.startsWith("blisterwood flail"))
+		{
+			return new double[]{1.05, 1.25};
+		}
+		if (w.startsWith("blisterwood sickle"))
+		{
+			return new double[]{1.05, 1.15};
+		}
+		return w.startsWith("ivandis flail") ? new double[]{1, 1.2} : null;
+	}
 
 	/**
 	 * {attack roll factor, max hit factor} against this monster. A salve amulet against undead (melee 7/6, the (e) 6/5;
@@ -676,8 +724,14 @@ final class Dps
 	 */
 	static double[] bonus(Style style, Totals t, Combat c, Monster m)
 	{
+		if (!c.onTask && !m.typed())
+		{
+			return NO_BONUS;   // the usual case, and a hot path
+		}
 		boolean undead = m.is("undead"), demon = m.is("demon"), dragon = m.is("dragon"), kalphite = m.is("kalphite");
-		if (!undead && !demon && !dragon && !kalphite && !c.onTask)
+		boolean vamp3 = m.is("vampyre3"), vampyre = vamp3 || m.is("vampyre1") || m.is("vampyre2"), leafy = m.is("leafy");
+		boolean golem = m.is("golem");
+		if (!undead && !demon && !dragon && !kalphite && !vampyre && !leafy && !golem && !c.onTask)
 		{
 			return NO_BONUS;   // the usual case, and a hot path: no names to look at
 		}
@@ -740,6 +794,46 @@ final class Dps
 		if (style == Style.MELEE && kalphite && w.startsWith("keris"))
 		{
 			dmg *= 4 / 3.0;
+		}
+		if (vampyre)
+		{
+			double[] bane = vampyrebane(style, w);
+			boolean silver = bane != null || w.startsWith("silver sickle") || w.startsWith("silverlight")
+				|| w.startsWith("darklight") || w.startsWith("rod of ivandis") || low[3].startsWith("silver bolts");
+			if (vamp3 && bane == null || m.is("vampyre2") && !silver)
+			{
+				return CANT_HURT;   // tier 3: only vampyrebane weapons; tier 2: silver (Efaritay's aid aside)
+			}
+			if (bane != null)
+			{
+				acc *= bane[0];
+				dmg *= bane[1];
+			}
+			else if (silver)
+			{
+				dmg *= 1.1;
+			}
+			if (low[4].startsWith("efaritay's aid"))
+			{
+				acc *= silver ? 1.15 : 1;
+				dmg *= 1.1;
+			}
+		}
+		if (leafy)
+		{
+			boolean hurts = style == Style.MELEE ? w.startsWith("leaf-bladed")
+				: style == Style.RANGED ? low[3].contains("broad")
+				: w.startsWith("slayer's staff");   // Magic Dart
+			if (!hurts)
+			{
+				return CANT_HURT;   // turoth and kurask: leaf-bladed weapons, broad ammo, Magic Dart only
+			}
+		}
+		if (style == Style.MELEE && golem && (w.startsWith("barronite mace") || w.startsWith("granite hammer")))
+		{
+			double f = w.startsWith("granite hammer") ? 1.3 : 1.15;
+			acc *= f;
+			dmg *= f;
 		}
 		return acc == 1 && dmg == 1 ? NO_BONUS : new double[]{acc, dmg};
 	}

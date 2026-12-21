@@ -5,6 +5,7 @@ import com.gearadvisor.data.Slot;
 import com.gearadvisor.engine.Activity;
 import com.gearadvisor.engine.Analysis;
 import com.gearadvisor.engine.Focus;
+import com.gearadvisor.engine.Places;
 import com.gearadvisor.engine.Progression;
 import com.gearadvisor.engine.Purpose;
 import com.gearadvisor.engine.Upgrade;
@@ -20,6 +21,7 @@ import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -569,8 +571,32 @@ public final class GearPanel extends PluginPanel
 		}
 		starts.sort(String.CASE_INSENSITIVE_ORDER);
 		words.sort(String.CASE_INSENSITIVE_ORDER);
-		starts.addAll(words);
-		starts.addAll(contains);
+		for (String n : Places.find(q))
+		{   // "colosseum", "inferno", "cox": the bosses there, when the target filter keeps them
+			boolean listed = false;
+			for (List<String> pool : pools)
+			{
+				listed |= pool.contains(n);
+			}
+			if (listed && !starts.contains(n))
+			{
+				starts.add(n);
+			}
+		}
+		for (String n : words)
+		{
+			if (!starts.contains(n))
+			{
+				starts.add(n);
+			}
+		}
+		for (String n : contains)
+		{
+			if (!starts.contains(n))
+			{
+				starts.add(n);
+			}
+		}
 		return starts.size() > MATCHES ? starts.subList(0, MATCHES) : starts;
 	}
 
@@ -649,7 +675,7 @@ public final class GearPanel extends PluginPanel
 		p.setOpaque(false);
 		JLabel l = new JLabel(text);
 		l.setForeground(Look.MUTED);
-		l.setPreferredSize(new Dimension(56, l.getPreferredSize().height));
+		l.setPreferredSize(new Dimension(72, l.getPreferredSize().height));   // fits "Attack style"
 		p.add(l, BorderLayout.WEST);
 		p.add(box, BorderLayout.CENTER);
 		return Look.fit(p);
@@ -924,19 +950,18 @@ public final class GearPanel extends PluginPanel
 		Analysis.Fitting fit = a.fitting();
 		double tryDps = trying != null && fit != null ? fit.dps(style, trying) : Double.NaN;
 
-		JPanel head = new JPanel(new BorderLayout());
-		head.setOpaque(false);
-		head.setAlignmentX(LEFT_ALIGNMENT);
+		JPanel head = Look.column(null);   // title over DPS: side by side they overlap in the narrow panel
 		head.setBorder(BorderFactory.createEmptyBorder(8, 0, 2, 0));
-		head.add(Look.bold((trying != null ? "Trying on · " : "Your ") + style.toLowerCase(Locale.ROOT) + " setup",
-			Color.WHITE), BorderLayout.WEST);
+		head.add(Look.bold((trying != null ? "Trying on: " : "Your ") + style.toLowerCase(Locale.ROOT) + " setup",
+			Color.WHITE));
 		if (setup != null)
 		{
 			JLabel dps;
 			if (!Double.isNaN(tryDps))
 			{
 				double change = setup.dps > 0 ? (tryDps - setup.dps) / setup.dps : 0;
-				dps = new JLabel(String.format("<html>%.2f → <b>%.2f</b> DPS</html>", setup.dps, tryDps));
+				dps = new JLabel(String.format("<html>%.2f → <b>%.2f</b> DPS (%+.1f%%)</html>", setup.dps, tryDps,
+					change * 100));
 				dps.setForeground(change > 0.0005 ? Look.GAIN : change < -0.0005 ? Look.NO : Look.TEXT);
 				dps.setToolTipText(String.format("%+.1f%% against your setup, with %s and your best potion",
 					change * 100, setup.prayer));
@@ -947,7 +972,8 @@ public final class GearPanel extends PluginPanel
 				dps.setForeground(setup.dps > 0 ? Look.GAIN : Look.NO);
 				dps.setToolTipText("With " + setup.prayer + " and your best potion");
 			}
-			head.add(dps, BorderLayout.EAST);
+			dps.setAlignmentX(LEFT_ALIGNMENT);
+			head.add(dps);
 		}
 		upgrades.add(Look.fit(head));
 		if (setup != null && setup.dps <= 0 && focus.monster != null)
@@ -996,11 +1022,14 @@ public final class GearPanel extends PluginPanel
 		if (shown == null)
 		{
 			upgrades.add(Look.heading("Next upgrade per slot"));
+			upgrades.add(Look.hint("Biggest gain first."));
 			if (tracks.isEmpty())
 			{
 				upgrades.add(Look.hint("Nothing better within your filters."));
 			}
-			for (Analysis.Track t : tracks)
+			List<Analysis.Track> byGain = new ArrayList<>(tracks);
+			byGain.sort(Comparator.comparingDouble((Analysis.Track t) -> -gainOf(t.rungs.get(0))));
+			for (Analysis.Track t : byGain)
 			{
 				upgrades.add(slotRow(style, t));
 				upgrades.add(Look.gap(3));
@@ -1202,10 +1231,16 @@ public final class GearPanel extends PluginPanel
 		}
 	}
 
-	/** A compact row for a slot's pick; clicking opens that slot. */
+	/** What an upgrade adds, for ordering: its DPS for combat, else its gain (tiers, XP). */
+	private static double gainOf(Upgrade u)
+	{
+		return Double.isNaN(u.dpsGain()) ? u.gain : u.dpsGain();
+	}
+
+	/** A compact row for a slot's next step up; clicking opens that slot. */
 	private JComponent slotRow(String style, Analysis.Track t)
 	{
-		Upgrade u = t.pick;
+		Upgrade u = t.rungs.get(0);
 		JPanel row = Look.card(affordColor(u));
 		row.add(tryIcon(u), BorderLayout.WEST);
 		row.add(Look.text("<b>" + Look.escape(t.slot) + "</b>: " + Look.escape(u.target.name) + "<br><font color='"

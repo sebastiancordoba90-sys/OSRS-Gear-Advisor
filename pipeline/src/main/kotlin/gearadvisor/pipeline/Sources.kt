@@ -49,9 +49,25 @@ private fun JsonObject.inner(key: String): JsonObject? =
  */
 val REWARDS = mapOf("Fire cape" to "TzTok-Jad", "Infernal cape" to "TzKal-Zuk")
 
-/** Drop sources keyed by the dropped item's name, with the [REWARDS] added. */
+/** Achievement diary rewards with no source on the Wiki: free from the NPC who hands them out. */
+val DIARY_REWARDS = mapOf(
+    "Rada's blessing 1" to "Elise (Kourend & Kebos Diary)", "Rada's blessing 2" to "Elise (Kourend & Kebos Diary)",
+    "Rada's blessing 3" to "Elise (Kourend & Kebos Diary)", "Rada's blessing 4" to "Elise (Kourend & Kebos Diary)",
+)
+
+/** Quest items that vanish when you leave the quest's area: never gear to work towards. */
+val TEMPORARY = setOf("Spine")
+
+/** Drop sources keyed by the dropped item's name, with the [REWARDS] added and [TEMPORARY] items' removed. */
 fun withRewards(drops: Map<String, List<Source>>): Map<String, List<Source>> =
-    drops + REWARDS.mapValues { (item, boss) -> drops[item].orEmpty() + Source(t = "drop", from = boss, p = 1.0) }
+    (drops + REWARDS.mapValues { (item, boss) -> drops[item].orEmpty() + Source(t = "drop", from = boss, p = 1.0) }) -
+        TEMPORARY
+
+/** Shop sources with the [DIARY_REWARDS] added (price 0) and [TEMPORARY] items' removed. */
+fun withDiaryRewards(shops: Map<String, List<Source>>): Map<String, List<Source>> =
+    (shops + DIARY_REWARDS.mapValues { (item, npc) ->
+        shops[item].orEmpty() + Source(t = "shop", from = npc, gp = 0, cur = "Coins")
+    }) - TEMPORARY
 
 /** Drop sources keyed by the dropped item's name. */
 fun dropSources(rows: List<JsonObject>): Map<String, List<Source>> {

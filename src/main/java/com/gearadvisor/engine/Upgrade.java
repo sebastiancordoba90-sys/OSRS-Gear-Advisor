@@ -81,6 +81,13 @@ public final class Upgrade
 	public final double score;      // gain per million gp (mains) or per hour (ironmen); -1 when it can't be ranked
 	public final Afford afford;
 	public final long shortfall;    // coins still missing after cash and sales (SHORT only)
+	double dps = Double.NaN;        // combat: the DPS fraction it adds in your set; NaN for skilling
+
+	/** Combat: the DPS it adds in your set (0.091 = +9.1%); NaN for skilling. */
+	public double dpsGain()
+	{
+		return dps;
+	}
 
 	Upgrade(String group, String slot, List<GearItem> from, GearItem target, double gain, String gainLabel,
 		List<Step> steps, List<Step> sales, long price, long netGp, double hours, double score, Afford afford,

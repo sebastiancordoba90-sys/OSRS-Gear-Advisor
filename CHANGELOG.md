@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Fights done right (after the sixth in-client test):
+  - Hard requirements: tier 3 vampyres (Vyrewatch Sentinels) are hurt only by vampyrebane weapons (Sunspear +25%
+    accuracy and +50% damage, Hallowed, Blisterwood and Ivandis flails, Blisterwood sickle and stakes), tier 2 by
+    silver; Efaritay's aid adds its bonus. Turoth and kurask only by leaf-bladed weapons, broad ammo or Magic Dart.
+    Barronite mace and granite hammer bonuses against golems.
+  - Void is tried as a whole set, and its pieces count for every style; so do blessings. A free ammo slot (melee,
+    magic, a bow that fires no ammo, or ammo kept in Dizana's quiver) takes a blessing, and one is suggested when you
+    have none. Rada's blessings are free diary rewards; a blessing is priced as one item, not a stack.
+  - Of a monster's Wiki tables for a style (*Chinchompas*, *Tbow / Bowfa*), your setup follows the one that does
+    most for you.
+  - Search by place or short name: *colosseum*, *inferno*, *fight caves*, *cox*, *tob*, *toa*, *gwd*, *dt2*, *cg*,
+    *moons*, *titans*, *wildy*, *kq*, *corp* and more (`engine/Places.java`).
+  - Spine (a quest-area item) is never suggested.
+  - The upgrade list under the grid shows each slot's next step up, biggest gain first; a slot lists its steps from
+    the next one up. The setup's DPS sits under its title (it overlapped), and the filter labels fit *Attack style*.
+
 - Trying gear on (after the fifth in-client test):
   - Under a style's equipment grid: the next upgrade for every slot. Clicking a slot shows its steps (a second click,
     or *All slots*, goes back); its full progression opens from *View detailed list*, no longer on every click.

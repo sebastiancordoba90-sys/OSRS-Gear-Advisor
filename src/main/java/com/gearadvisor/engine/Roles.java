@@ -101,7 +101,7 @@ final class Roles
 		{
 			// a pickaxe's job is mining: its melee stats don't make it compete with weapons
 		}
-		else if (weapon && MAGIC_WEAPONS.contains(i.style))
+		else if (weapon && MAGIC_WEAPONS.contains(i.style) && !i.name.contains("flail"))   // the Wiki files flails as staves
 		{
 			out.add(new Purpose(Role.MAGIC, slot, -1, null));
 			primary = "magic";
@@ -138,8 +138,9 @@ final class Roles
 				primary = primary == null ? names[k] : primary;
 			}
 		}
-		if (!weapon && (i.hasTag("slayer-task") || i.hasTag("undead")))
-		{   // its bonus is an effect, not stats: a slayer helmet on task or a salve amulet can be any style's best
+		boolean blessing = i.slot == Slot.AMMO && i.prayer > 0 && i.rstr == 0 && i.atk[GearItem.RANGED] <= 0;
+		if (!weapon && (i.hasTag("slayer-task") || i.hasTag("undead") || i.hasTag("void-set") || blessing))
+		{   // its bonus is an effect, not stats: a slayer helmet on task, a salve amulet or void can be any style's best
 			for (Role r : new Role[]{Role.MELEE, Role.RANGED, Role.MAGIC})
 			{
 				if (out.stream().noneMatch(p -> p.role == r))

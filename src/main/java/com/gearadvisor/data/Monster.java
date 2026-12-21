@@ -70,8 +70,15 @@ public final class Monster
 	}
 
 	/** Attributes the DPS model asks about on every hit, as bits of {@link #kinds}. */
-	private static final String[] KINDS = {"undead", "demon", "dragon", "kalphite"};
+	private static final String[] KINDS = {"undead", "demon", "dragon", "kalphite", "vampyre1", "vampyre2", "vampyre3",
+		"leafy", "golem"};
 	private final int kinds;
+
+	/** Whether it has any attribute the DPS model asks about (undead, demon, vampyre, leafy, ...). */
+	public boolean typed()
+	{
+		return kinds != 0;
+	}
 
 	/** A boss: in the Wiki's Bosses category, or listed under Bossing, Raids or Wilderness. */
 	public boolean boss()

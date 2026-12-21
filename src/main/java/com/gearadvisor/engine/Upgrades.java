@@ -52,7 +52,7 @@ final class Upgrades
 {
 	private static final int COSTED = Integer.MAX_VALUE;   // every candidate over MIN_GAIN gets a cost path: a cheap
 	                                                     // small gain can be the best bang for buck
-	private static final int RUNGS = 5;            // rungs shown per track (the pick, and the rest above it first)
+	private static final int RUNGS = 8;            // rungs shown per track: the next step up first
 	private static final double TIER_WORTH = 0.05; // a tool tier, compared with combat gains in the Overall ranking
 	private static final int UNKNOWN_SHOWN = 2;    // upgrades with no known cost kept per group, after the ranked ones
 	private static final double MIN_GAIN = 0.005;  // ignore combat gains under 0.5%
@@ -134,11 +134,28 @@ final class Upgrades
 			Loadouts lo = new Loadouts(s, wearable.get(s), combat, monsters(s));
 			loadouts.put(s, lo);
 			GearItem[] set = lo.best();
-			Rec rec = rec(s);
-			if (rec != null)
+			// of the searched monster's Wiki tables for the style ("Chinchompas", "Tbow / Bowfa"), the one whose
+			// setup does most for you
+			Rec rec = null;
+			GearItem[] bestSet = set;
+			double bestDps = Double.NEGATIVE_INFINITY;
+			Monster one = searched();
+			for (Rec r : one == null ? Collections.<Rec>emptyList() : one.recs())
 			{
-				set = wikiSet(s, lo, set, rec, wearable.get(s));
+				if (r.style.equals(s.key))
+				{
+					GearItem[] t = lo.withVoid(wikiSet(s, lo, set, r, wearable.get(s)));
+					double d = lo.dps(t);
+					if (d > bestDps + 1e-9)
+					{
+						rec = r;
+						bestSet = t;
+						bestDps = d;
+					}
+				}
 			}
+			recOf.put(s, rec);
+			set = bestSet;
 			base.put(s, set);
 			baseDps.put(s, lo.dps(set));
 		}
@@ -554,9 +571,11 @@ final class Upgrades
 			{
 				pick = rungs.get(0);
 			}
-			int at = rungs.indexOf(pick);
-			int first = Math.max(0, Math.min(at, rungs.size() - RUNGS));
-			List<Upgrade> shown = new ArrayList<>(rungs.subList(first, Math.min(rungs.size(), first + RUNGS)));
+			List<Upgrade> shown = new ArrayList<>(rungs.subList(0, Math.min(rungs.size(), RUNGS)));
+			if (!shown.contains(pick))
+			{
+				shown.add(pick);
+			}
 			out.add(new Analysis.Track(group, slot, pick.from, Collections.unmodifiableList(shown), pick));
 		});
 		out.sort((a, b) -> BEST.compare(a.pick, b.pick));
@@ -576,21 +595,13 @@ final class Upgrades
 	}
 
 	/** The searched monster's first Wiki table for this style (page order), or null. */
+	/** The searched monster's Wiki table for the style that your setup follows (see the constructor), or null. */
 	private Rec rec(Style s)
 	{
-		Monster one = searched();
-		if (one != null)
-		{
-			for (Rec r : one.recs())
-			{
-				if (r.style.equals(s.key))
-				{
-					return r;
-				}
-			}
-		}
-		return null;
+		return recOf.get(s);
 	}
+
+	private final Map<Style, Rec> recOf = new EnumMap<>(Style.class);
 
 	/** The Wiki's tables for the searched monster, by style, in page order: what the panel says it's fought with. */
 	List<String> wikiStyles()
@@ -647,8 +658,28 @@ final class Upgrades
 		{
 			GearItem g = (GearItem) gains.get(i)[0];
 			double gain = (double) gains.get(i)[1];
-			out.add(cost(label(s), Loadouts.slotOf(g).label(), replaced(set, lo.with(set, g)), g, gain,
-				String.format("+%.1f%% %s DPS", gain * 100, s.key), gain));
+			Upgrade u = cost(label(s), Loadouts.slotOf(g).label(), replaced(set, lo.with(set, g)), g, gain,
+				String.format("+%.1f%% %s DPS", gain * 100, s.key), gain);
+			u.dps = gain;
+			out.add(u);
+		}
+		if (set[Slot.AMMO.ordinal()] == null)
+		{   // melee, magic and ammo-free bows leave the ammo slot free: a blessing's prayer costs nothing
+			GearItem bless = null;
+			for (GearItem g : family.values())
+			{
+				if (Loadouts.slotOf(g) == Slot.AMMO && g.prayer > 0 && (bless == null || g.prayer > bless.prayer))
+				{
+					bless = g;
+				}
+			}
+			if (bless != null)
+			{
+				Upgrade u = cost(label(s), Slot.AMMO.label(), Collections.emptyList(), bless, MIN_GAIN,
+					"+" + bless.prayer + " prayer in your empty ammo slot", MIN_GAIN);
+				u.dps = 0;
+				out.add(u);
+			}
 		}
 		return out;
 	}
@@ -740,8 +771,10 @@ final class Upgrades
 				int steps = yours - tier;
 				String label = (tier == 0 ? "Wiki's best" : "Wiki tier " + (tier + 1) + " of " + tiers.length)
 					+ " vs " + monster + (dps > MIN_GAIN ? String.format(", +%.1f%% %s DPS", dps * 100, s.key) : "");
-				out.add(cost(label(s), Loadouts.slotOf(g).label(), replaced(set, trial), g, steps + Math.max(0, dps),
-					label, steps * WIKI_TIER_WORTH + Math.max(0, dps)));
+				Upgrade u = cost(label(s), Loadouts.slotOf(g).label(), replaced(set, trial), g, steps + Math.max(0, dps),
+					label, steps * WIKI_TIER_WORTH + Math.max(0, dps));
+				u.dps = Math.max(0, dps);
+				out.add(u);
 			}
 		}
 		return out;
@@ -753,8 +786,16 @@ final class Upgrades
 	 */
 	static boolean fits(GearItem[] set, GearItem g)
 	{
-		return Loadouts.slotOf(g) != Slot.AMMO || !Engine.projectile(g) && g.rstr == 0 && g.atk[GearItem.RANGED] <= 0
-			|| Dps.firesAmmo(set[Slot.WEAPON.ordinal()], g);
+		if (Loadouts.slotOf(g) != Slot.AMMO)
+		{
+			return true;
+		}
+		GearItem weapon = set[Slot.WEAPON.ordinal()];
+		boolean ranged = Engine.projectile(g) || g.rstr != 0 || g.atk[GearItem.RANGED] > 0;
+		GearItem cape = set[Slot.CAPE.ordinal()];
+		boolean quiver = cape != null && cape.name.startsWith("Dizana's quiver");
+		// a blessing never displaces bolts, unless Dizana's quiver holds them and frees the ammo slot
+		return ranged ? Dps.firesAmmo(weapon, g) : quiver || !Dps.needsAmmo(weapon);
 	}
 
 	/** What the trial set no longer wears from the set: the weapon and shield a two-hander replaces, the old ammo. */
@@ -1459,7 +1500,8 @@ final class Upgrades
 
 	static boolean stacks(GearItem g)
 	{
-		return g.slot == Slot.AMMO || "Thrown".equals(g.style);
+		return g.slot == Slot.AMMO && (Engine.projectile(g) || g.rstr != 0 || g.atk[GearItem.RANGED] > 0)
+			|| "Thrown".equals(g.style);   // a blessing is one item, not a stack
 	}
 
 	private static String times(int qty, String name)
@@ -1483,7 +1525,7 @@ final class Upgrades
 		for (Source s : g.sources)
 		{
 			Path p = null;
-			if (s.type == Source.Type.SHOP && coins(s) && s.price > 0)
+			if (s.type == Source.Type.SHOP && coins(s) && s.price >= 0)   // 0: a free reward (Rada's blessings)
 			{
 				long gp = (long) s.price * qty;
 				p = new Path(List.of(new Step(Kind.SHOP, times(qty, g.name) + " (" + s.from + ")", -gp, 0, g.id)), gp, 0);

@@ -331,6 +331,67 @@ public class TargetsTest
 		assertArrayEquals(new double[]{1.3, 1.3}, f, 1e-9);
 	}
 
+	@Test
+	public void monstersOnlySomeWeaponsCanHurt()
+	{
+		Analysis vyre = analyse(focus(Focus.View.MELEE, "Vyrewatch Sentinel"), "Noxious halberd", "Sunspear",
+			"Osmumten's fang");
+		assertTrue(vyre.setups.get(0).items.toString(), vyre.setups.get(0).items.contains(item("Sunspear")));
+		Analysis noBane = analyse(focus(Focus.View.MELEE, "Vyrewatch Sentinel"), "Noxious halberd");
+		assertEquals("only vampyrebane weapons hurt tier 3 vampyres", 0, noBane.setups.get(0).dps, 1e-9);
+		Analysis kurask = analyse(focus(Focus.View.MELEE, "Kurask"), "Osmumten's fang", "Sunspear",
+			"Leaf-bladed battleaxe");
+		assertTrue(kurask.setups.get(0).items.toString(),
+			kurask.setups.get(0).items.contains(item("Leaf-bladed battleaxe")));
+		assertEquals("no broad ammo, no ranged damage", 0, analyse(focus(Focus.View.RANGED, "Kurask"),
+			"Twisted bow", "Dragon arrow").setups.get(1).dps, 1e-9);
+		assertFalse("a quest-area item", engine.obtainable(item("Spine")));
+	}
+
+	@Test
+	public void voidIsTriedAsAWholeSet()
+	{
+		Analysis a = analyse(focus(Focus.View.RANGED, null), "Void ranger helm", "Elite void top",
+			"Elite void robe", "Void knight gloves", "Black d'hide body", "Twisted bow", "Dragon arrow");
+		List<GearItem> ranged = a.setups.get(1).items;
+		assertTrue(ranged.toString(), ranged.contains(item("Elite void top")) && ranged.contains(item("Void ranger helm")));
+	}
+
+	@Test
+	public void aFreeAmmoSlotTakesABlessing()
+	{
+		Analysis a = analyse(focus(Focus.View.MELEE, null), "Abyssal whip", "Rada's blessing 4");
+		assertTrue(a.setups.get(0).items.toString(), a.setups.get(0).items.contains(item("Rada's blessing 4")));
+		Analysis none = analyse(focus(Focus.View.MELEE, null), "Abyssal whip");
+		assertTrue(none.upgrades.get("Melee").toString(), none.upgrades.get("Melee").stream()
+			.anyMatch(u -> u.slot.equals("Ammo") && u.target.name.contains("blessing")));
+		Analysis kree = analyse(focus(Focus.View.RANGED, "Kree'arra"), "Bow of Faerdhinen", "Unholy blessing",
+			"Black chinchompa");
+		List<GearItem> ranged = kree.setups.get(1).items;
+		assertTrue(ranged.toString(), ranged.contains(item("Unholy blessing")));
+		assertTrue(ranged.toString(), ranged.contains(item("Bow of Faerdhinen")));
+	}
+
+	@Test
+	public void placesAndShortNamesFindTheirBosses()
+	{
+		assertEquals(List.of("Sol Heredit"), Places.find("colosseum"));
+		assertEquals(List.of("TzKal-Zuk"), Places.find("Inferno"));
+		assertEquals(List.of("TzTok-Jad"), Places.find("fight caves"));
+		assertTrue(Places.find("cox").contains("Great Olm"));
+		assertTrue(Places.find("toa").contains("Tumeken's Warden"));
+		assertTrue(Places.find("gwd").contains("Kree'arra"));
+		assertTrue(Places.find("caves").contains("TzTok-Jad"));
+		for (String q : new String[]{"colosseum", "inferno", "jad", "cox", "tob", "toa", "gwd", "dks", "barrows", "dt2",
+			"cg", "gauntlet", "titans", "moons", "wildy", "kq", "corp", "ggs", "nightmare"})
+		{
+			for (String m : Places.find(q))
+			{
+				assertNotNull(q + " names " + m + ", which isn't in the dataset", ds.monster(m));
+			}
+		}
+	}
+
 	// ---- helpers ---------------------------------------------------------------------------------------------------
 
 	private static Focus focus(Focus.View v, String monster)

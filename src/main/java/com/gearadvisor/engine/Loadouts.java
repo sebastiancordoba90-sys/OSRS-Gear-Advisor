@@ -106,8 +106,12 @@ final class Loadouts
 		{
 			return false;
 		}
-		double sg = Roles.styleScore(g, style.key);
-		return now == null ? sg > 0 : sg > Roles.styleScore(now, style.key) + 1e-9;
+		double sg = Roles.styleScore(g, style.key), sn = now == null ? 0 : Roles.styleScore(now, style.key);
+		if (Math.abs(sg - sn) > 1e-9)
+		{
+			return sg > sn;
+		}
+		return g.prayer > (now == null ? 0 : now.prayer);   // a blessing in an ammo slot nothing else uses
 	}
 
 	/** Whether b's offensive bonuses for this style are all at least a's. */
@@ -159,7 +163,48 @@ final class Loadouts
 				}
 			}
 		}
-		return set;
+		return withVoid(set);
+	}
+
+	/**
+	 * The set with your void for this style on (its helm, the elite top and robe when you have them, the gloves) and
+	 * the other slots refilled around it, when that does more; else the set. Void only works as a whole, so slot by
+	 * slot it never looks better.
+	 */
+	GearItem[] withVoid(GearItem[] set)
+	{
+		String helm = style == Style.MELEE ? "Void melee helm" : style == Style.RANGED ? "Void ranger helm"
+			: "Void mage helm";
+		GearItem h = owned(Slot.HEAD, helm), gloves = owned(Slot.HANDS, "Void knight gloves");
+		GearItem top = owned(Slot.BODY, "Elite void top"), robe = owned(Slot.LEGS, "Elite void robe");
+		top = top != null ? top : owned(Slot.BODY, "Void knight top");
+		robe = robe != null ? robe : owned(Slot.LEGS, "Void knight robe");
+		if (h == null || gloves == null || top == null || robe == null)
+		{
+			return set;
+		}
+		GearItem[] v = set.clone();
+		v[Slot.HEAD.ordinal()] = h;
+		v[Slot.HANDS.ordinal()] = gloves;
+		v[Slot.BODY.ordinal()] = top;
+		v[Slot.LEGS.ordinal()] = robe;
+		java.util.Set<Slot> rest = java.util.EnumSet.allOf(Slot.class);
+		rest.removeAll(java.util.EnumSet.of(Slot.HEAD, Slot.HANDS, Slot.BODY, Slot.LEGS));
+		v = improve(v, rest);
+		return dps(v) > dps(set) + 1e-9 ? v : set;
+	}
+
+	/** An owned item in the slot whose name starts with this, or null. */
+	private GearItem owned(Slot s, String prefix)
+	{
+		for (GearItem g : owned.getOrDefault(s, List.of()))
+		{
+			if (g.name.startsWith(prefix))
+			{
+				return g;
+			}
+		}
+		return null;
 	}
 
 	/** One pass over these slots from a starting set: each takes the owned item that raises DPS most. */
