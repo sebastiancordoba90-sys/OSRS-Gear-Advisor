@@ -9,3 +9,6 @@ build/
 .idea/
 *.iml
 .vscode/
+
+# Local assistant notes (not part of the project)
+CLAUDE.md

@@ -6,9 +6,10 @@ The Plugin Hub builds plugins from a **public** GitHub repository at a commit yo
 ## 1. Check it in game (needs your account)
 
 ```
-set JAVA_HOME=%LOCALAPPDATA%\TitanTools\jdk\jdk-17.0.21.1+2
 gradlew run
 ```
+
+(Needs a JDK 17 or newer on `JAVA_HOME`.)
 
 This starts a RuneLite developer client with Gear Advisor loaded. Log in, then:
 

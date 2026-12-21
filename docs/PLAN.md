@@ -11,8 +11,7 @@ A RuneLite plugin for the **Plugin Hub** that reads the gear you own and does th
 3. **Flags redundant gear.** When you own two items for exactly the same job and one is plainly better, it suggests
    selling the weaker one (main accounts) or alching, shop-selling or dropping it (ironmen).
 
-It takes its inspiration from OSRS Market Helper (Titan) and uses the same price source, the OSRS Wiki real-time
-prices. It shares no code with Titan.
+Prices come from the OSRS Wiki real-time prices (through RuneLite, or live when you turn that on).
 
 ---
 
