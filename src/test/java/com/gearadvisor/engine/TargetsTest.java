@@ -284,6 +284,53 @@ public class TargetsTest
 		}
 	}
 
+	@Test
+	public void gearCanBeTriedOnAndItsDpsWorkedOut()
+	{
+		Analysis a = analyse(focus(Focus.View.MAGIC, null), "Trident of the Swamp", "Malediction ward");
+		Analysis.Setup magic = a.setups.get(2);
+		assertEquals("Magic", magic.style);
+		Analysis.Fitting fit = a.fitting();
+		assertEquals(magic.dps, fit.dps("Magic", magic.items), 1e-9);
+		List<GearItem> withEye = fit.tryOn("Magic", magic.items, byName("Eye of Ayak (uncharged)"));
+		assertTrue(withEye.toString(), withEye.contains(byName("Eye of Ayak (uncharged)")));
+		assertFalse(withEye.contains(item("Trident of the Swamp")));
+		assertTrue(fit.dps("Magic", withEye) > magic.dps);
+		List<GearItem> shadow = fit.tryOn("Magic", magic.items, item("Tumeken's shadow"));
+		assertFalse("a two-hander takes the shield off", shadow.contains(item("Malediction ward")));
+		assertEquals(null, fit.tryOn("Magic", shadow, item("Malediction ward")));
+	}
+
+	@Test
+	public void onASlayerTaskEveryStyleWearsTheSlayerHelmet()
+	{
+		String[] bank = {"Slayer helmet (i)", "Torva full helm", "Abyssal whip", "Masori mask (f)", "Twisted bow",
+			"Dragon arrow", "Ancestral hat", "Kodai wand"};
+		Analysis off = analyse(new Focus(Focus.View.OVERALL, Focus.Target.ANY, null, null, false, Focus.Weapon.ANY,
+			null, null), bank);
+		Analysis on = analyse(new Focus(Focus.View.OVERALL, Focus.Target.ANY, null, null, true, Focus.Weapon.ANY,
+			null, null), bank);
+		for (int i = 0; i < 3; i++)
+		{
+			Analysis.Setup st = on.setups.get(i);
+			assertTrue(st.style + " " + st.items, st.items.contains(item("Slayer helmet (i)")));
+			assertTrue(st.style, st.dps > off.setups.get(i).dps);
+		}
+	}
+
+	@Test
+	public void theWikisTiersPickYourSetupForTheMonster()
+	{
+		Analysis a = analyse(focus(Focus.View.RANGED, "Doom of Mokhaiotl"), "Scorching bow", "Dragon arrow",
+			"Hunters' sunlight crossbow", "Moonlight antler bolts");
+		Analysis.Setup ranged = a.setups.get(1);
+		assertTrue(ranged.items.toString(), ranged.items.contains(item("Scorching bow")));
+		assertTrue(ranged.items.toString(), ranged.items.contains(item("Dragon arrow")));
+		double[] f = Dps.bonus(Dps.Style.RANGED, new Dps.Totals(set("Scorching bow"), Dps.Style.RANGED), combat(),
+			ds.monster("Doom of Mokhaiotl"));
+		assertArrayEquals(new double[]{1.3, 1.3}, f, 1e-9);
+	}
+
 	// ---- helpers ---------------------------------------------------------------------------------------------------
 
 	private static Focus focus(Focus.View v, String monster)

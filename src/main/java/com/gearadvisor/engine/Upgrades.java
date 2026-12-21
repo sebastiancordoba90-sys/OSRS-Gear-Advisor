@@ -134,9 +134,80 @@ final class Upgrades
 			Loadouts lo = new Loadouts(s, wearable.get(s), combat, monsters(s));
 			loadouts.put(s, lo);
 			GearItem[] set = lo.best();
+			Rec rec = rec(s);
+			if (rec != null)
+			{
+				set = wikiSet(s, lo, set, rec, wearable.get(s));
+			}
 			base.put(s, set);
 			baseDps.put(s, lo.dps(set));
 		}
+	}
+
+	/**
+	 * Your set as the Wiki would wear it against the searched monster: in each slot its table covers (weapon first),
+	 * the owned item in its highest tier, DPS breaking ties within a tier; ammo only what the weapon fires. Slots the
+	 * table doesn't cover keep the DPS pick.
+	 */
+	private GearItem[] wikiSet(Style s, Loadouts lo, GearItem[] set, Rec rec, List<GearItem> mine)
+	{
+		List<Slot> order = new ArrayList<>(Arrays.asList(Slot.values()));
+		order.remove(Slot.WEAPON);
+		order.add(0, Slot.WEAPON);
+		for (Slot slot : order)
+		{
+			if (slot == Slot.TWO_HANDED || slot == Slot.OTHER || !rec.covers(slot))
+			{
+				continue;
+			}
+			Map<String, Integer> tierOf = new HashMap<>();
+			int[][] tiers = rec.tiers(slot);
+			for (int i = 0; i < tiers.length; i++)
+			{
+				for (int id : tiers[i])
+				{
+					GearItem g = ds.get(id);
+					if (g != null)
+					{
+						tierOf.putIfAbsent(g.page(), i);
+					}
+				}
+			}
+			GearItem cur = set[slot.ordinal()];
+			if (cur != null && combat.onTask && cur.hasTag("slayer-task"))
+			{
+				continue;   // the Wiki's tables assume you're off task: on task the slayer helmet stays
+			}
+			int best = cur == null ? Integer.MAX_VALUE : tierOf.getOrDefault(cur.page(), Integer.MAX_VALUE);
+			GearItem[] pick = null;
+			double pickDps = 0;
+			for (GearItem g : mine)
+			{
+				Integer t = tierOf.get(g.page());
+				if (Loadouts.slotOf(g) != slot || t == null || t > best || g == cur
+					|| s == Style.RANGED && !fits(set, g))
+				{
+					continue;
+				}
+				GearItem[] trial = lo.with(set, g);
+				if (trial == null)
+				{
+					continue;
+				}
+				double d = lo.dps(trial);
+				if (t < best || pick != null && d > pickDps || pick == null && cur != null && d > lo.dps(set))
+				{
+					pick = trial;
+					pickDps = d;
+					best = t;
+				}
+			}
+			if (pick != null)
+			{
+				set = pick;
+			}
+		}
+		return set;
 	}
 
 	/**
@@ -754,6 +825,48 @@ final class Upgrades
 			return pa > 0 ? a : b;
 		}
 		return !a.name.equals(a.page()) && b.name.equals(b.page()) ? b : a;
+	}
+
+	// ---- trying gear on --------------------------------------------------------------------------------------------
+
+	/** The setup as a slot-indexed set (a two-hander in WEAPON). */
+	private static GearItem[] asSet(List<GearItem> items)
+	{
+		GearItem[] set = new GearItem[Slot.values().length];
+		for (GearItem g : items)
+		{
+			set[Loadouts.slotOf(g).ordinal()] = g;
+		}
+		return set;
+	}
+
+	private static List<GearItem> asList(GearItem[] set)
+	{
+		List<GearItem> out = new ArrayList<>();
+		for (GearItem g : set)
+		{
+			if (g != null)
+			{
+				out.add(g);
+			}
+		}
+		return Collections.unmodifiableList(out);
+	}
+
+	/**
+	 * The setup with g put on: a two-hander takes the shield off, a one-hander after a two-hander gets your best shield
+	 * back, a ranged weapon your best ammo for it. Null when it can't go on (a shield beside a two-hander).
+	 */
+	List<GearItem> tryOn(Style s, List<GearItem> setup, GearItem g)
+	{
+		GearItem[] set = loadouts.get(s).with(asSet(setup), g);
+		return set == null ? null : asList(set);
+	}
+
+	/** The setup's DPS for the style against what the style is judged on; 0 when the style can't reach it. */
+	double dpsOf(Style s, List<GearItem> setup)
+	{
+		return reaches(s) ? loadouts.get(s).dps(asSet(setup)) : 0;
 	}
 
 	// ---- progression tree ------------------------------------------------------------------------------------------

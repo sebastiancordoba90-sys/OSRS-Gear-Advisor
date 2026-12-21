@@ -114,6 +114,8 @@ public final class GearPanel extends PluginPanel
 	private final Map<String, Slot> chosenSlot = new HashMap<>();   // per combat style
 	private final Set<String> open = new HashSet<>();               // cards showing their details
 	private final Set<Integer> finding = new LinkedHashSet<>();     // item ids picked out in the bank
+	private final Map<String, List<GearItem>> trial = new HashMap<>();   // per combat style: gear being tried on
+	private String trialNote;                                       // why the last try-on didn't go on; shown once
 	private ProgressionWindow tree;                                 // made the first time a slot's path is opened
 
 	public GearPanel(ItemManager items)
@@ -253,6 +255,10 @@ public final class GearPanel extends PluginPanel
 			+ "'>open your bank to include it</font>") + (limits != null ? " · " + Look.escape(limits) : "")
 			+ "<br>Wiki data " + generated + " · " + Look.escape(prices) + "</div></html>");
 		sellTab.setText(iron ? "Clear out" : "Sell");
+		if (!sameFilters(a.focus.withView(Focus.View.OVERALL), focus.withView(Focus.View.OVERALL)))
+		{
+			trial.clear();   // another fight: what you tried on was judged against the old one
+		}
 		if (!sameFilters(a.focus, focus))
 		{
 			focus = a.focus;
@@ -887,7 +893,10 @@ public final class GearPanel extends PluginPanel
 		strip.setAlignmentX(LEFT_ALIGNMENT);
 	}
 
-	/** One combat style: the setup as an equipment grid, the chosen slot's ladder, then every slot best first. */
+	/**
+	 * One combat style: the setup as an equipment grid (with anything you're trying on), then the next upgrade for every
+	 * slot; a clicked slot shows its steps instead, with a link to its detailed list. An upgrade's icon tries it on.
+	 */
 	private void style(Analysis a, String style)
 	{
 		Analysis.Setup setup = null;
@@ -910,23 +919,34 @@ public final class GearPanel extends PluginPanel
 				marked.add(s);
 			}
 		}
-		Slot chosen = chosenSlot.get(style);
-		if (chosen == null && !tracks.isEmpty())
-		{
-			chosen = slotNamed(tracks.get(0).slot);   // the slot with the best pick
-		}
-		Slot shown = chosen;
+		Slot shown = chosenSlot.get(style);
+		List<GearItem> trying = trial.get(style);
+		Analysis.Fitting fit = a.fitting();
+		double tryDps = trying != null && fit != null ? fit.dps(style, trying) : Double.NaN;
 
 		JPanel head = new JPanel(new BorderLayout());
 		head.setOpaque(false);
 		head.setAlignmentX(LEFT_ALIGNMENT);
 		head.setBorder(BorderFactory.createEmptyBorder(8, 0, 2, 0));
-		head.add(Look.bold("Your " + style.toLowerCase(Locale.ROOT) + " setup", Color.WHITE), BorderLayout.WEST);
+		head.add(Look.bold((trying != null ? "Trying on · " : "Your ") + style.toLowerCase(Locale.ROOT) + " setup",
+			Color.WHITE), BorderLayout.WEST);
 		if (setup != null)
 		{
-			JLabel dps = new JLabel(setup.dps > 0 ? String.format("%.2f DPS", setup.dps) : "can't hit it");
-			dps.setForeground(setup.dps > 0 ? Look.GAIN : Look.NO);
-			dps.setToolTipText("With " + setup.prayer + " and your best potion");
+			JLabel dps;
+			if (!Double.isNaN(tryDps))
+			{
+				double change = setup.dps > 0 ? (tryDps - setup.dps) / setup.dps : 0;
+				dps = new JLabel(String.format("<html>%.2f → <b>%.2f</b> DPS</html>", setup.dps, tryDps));
+				dps.setForeground(change > 0.0005 ? Look.GAIN : change < -0.0005 ? Look.NO : Look.TEXT);
+				dps.setToolTipText(String.format("%+.1f%% against your setup, with %s and your best potion",
+					change * 100, setup.prayer));
+			}
+			else
+			{
+				dps = new JLabel(setup.dps > 0 ? String.format("%.2f DPS", setup.dps) : "can't hit it");
+				dps.setForeground(setup.dps > 0 ? Look.GAIN : Look.NO);
+				dps.setToolTipText("With " + setup.prayer + " and your best potion");
+			}
 			head.add(dps, BorderLayout.EAST);
 		}
 		upgrades.add(Look.fit(head));
@@ -936,22 +956,76 @@ public final class GearPanel extends PluginPanel
 				+ ". Pick another style."));
 			return;
 		}
-		upgrades.add(new EquipmentGrid(items, EquipmentGrid.worn(setup == null ? Collections.emptyList()
-			: setup.items), marked, shown, s ->
+		upgrades.add(new EquipmentGrid(items, EquipmentGrid.worn(trying != null ? trying : setup == null
+			? Collections.emptyList() : setup.items), marked, shown, s ->
 		{
-			chosenSlot.put(style, s);
+			if (s == chosenSlot.get(style))
+			{
+				chosenSlot.remove(style);   // a second click goes back to every slot
+			}
+			else
+			{
+				chosenSlot.put(style, s);
+			}
 			fillUpgrades();
-			showTree(a, style, s);
 		}));
+		if (trying != null || trialNote != null)
+		{
+			JPanel bar = new JPanel(new BorderLayout(6, 0));
+			bar.setOpaque(false);
+			if (trialNote != null)
+			{
+				bar.add(Look.text(Look.escape(trialNote), Look.WIDTH - 110, Look.MAYBE, true), BorderLayout.CENTER);
+			}
+			if (trying != null)
+			{
+				bar.add(button("Reset", "Back to the setup you started with", () ->
+				{
+					trial.remove(style);
+					trialNote = null;
+					fillUpgrades();
+				}), BorderLayout.EAST);
+			}
+			upgrades.add(Look.fit(bar));
+			trialNote = null;
+		}
 		upgrades.add(Look.hint((tracks.isEmpty() ? "No upgrade with a known cost fits your filters. "
-			: "Green arrow: that slot has an upgrade. ") + "Click a slot for its whole progression."));
+			: "Green arrow: that slot has an upgrade. ") + "Click a slot for its steps; click an upgrade's icon to "
+			+ "try it on."));
 
-		if (shown != null)
+		if (shown == null)
+		{
+			upgrades.add(Look.heading("Next upgrade per slot"));
+			if (tracks.isEmpty())
+			{
+				upgrades.add(Look.hint("Nothing better within your filters."));
+			}
+			for (Analysis.Track t : tracks)
+			{
+				upgrades.add(slotRow(style, t));
+				upgrades.add(Look.gap(3));
+			}
+		}
+		else
 		{
 			Slot treeSlot = shown;
-			upgrades.add(Look.heading(shown.label() + " upgrades"));
-			upgrades.add(buttons(button("Progression tree", "The whole path for this slot, from where you are to "
-				+ "the best in slot", () -> showTree(a, style, treeSlot))));
+			JPanel bar = new JPanel(new BorderLayout(6, 0));
+			bar.setOpaque(false);
+			bar.add(Look.heading(shown.label() + " upgrades"), BorderLayout.WEST);
+			JLabel back = Look.text("<u>All slots</u>", 60, Look.MUTED, true);
+			back.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			onClick(back, () ->
+			{
+				chosenSlot.remove(style);
+				fillUpgrades();
+			});
+			bar.add(back, BorderLayout.EAST);
+			upgrades.add(Look.fit(bar));
+			JLabel more = Look.text("<u>View detailed list</u> ›", Look.WIDTH - 12, Look.ACCENT, true);
+			more.setToolTipText("The whole path for this slot, early game to best in slot, in a window");
+			more.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+			onClick(more, () -> showTree(a, style, treeSlot));
+			upgrades.add(Look.fit(more));
 			upgrades.add(Look.gap(4));
 			Analysis.Track t = bySlot.get(shown);
 			if (t == null)
@@ -963,16 +1037,95 @@ public final class GearPanel extends PluginPanel
 				ladder(t);
 			}
 		}
-		if (tracks.size() > 1)
+		unlocks(a.upgrades.getOrDefault(style, Collections.emptyList()));
+	}
+
+	/**
+	 * An upgrade's icon. For a combat upgrade, clicking it tries the item on in that style's setup (switching to the
+	 * style when another view is showing); it's framed while it's on.
+	 */
+	private JLabel tryIcon(Upgrade u)
+	{
+		JLabel ic = Look.icon(items, u.target.id);
+		Focus.View v = viewOf(u.group);
+		if (v == null || last == null || last.fitting() == null)
 		{
-			upgrades.add(Look.heading("Every slot, best first"));
-			for (Analysis.Track other : tracks)
+			return ic;
+		}
+		List<GearItem> on = trial.get(u.group);
+		boolean wearing = on != null && on.contains(u.target);
+		ic.setBorder(BorderFactory.createLineBorder(wearing ? Look.MAYBE : Look.CARD, 1));
+		ic.setToolTipText(wearing ? "On in your " + u.group.toLowerCase(Locale.ROOT) + " setup: click to take it off"
+			: "Try it on in your " + u.group.toLowerCase(Locale.ROOT) + " setup");
+		ic.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+		ic.addMouseListener(new MouseAdapter()
+		{
+			@Override
+			public void mouseClicked(MouseEvent e)
 			{
-				upgrades.add(slotRow(style, other));
-				upgrades.add(Look.gap(3));
+				tryOn(u, wearing);
+			}
+		});
+		return ic;
+	}
+
+	private static Focus.View viewOf(String group)
+	{
+		return group.equals("Melee") ? Focus.View.MELEE : group.equals("Ranged") ? Focus.View.RANGED
+			: group.equals("Magic") ? Focus.View.MAGIC : null;
+	}
+
+	/** Puts the upgrade on in its style's trial setup (or, when it's on, puts back what it replaced). */
+	private void tryOn(Upgrade u, boolean takeOff)
+	{
+		Analysis.Fitting fit = last.fitting();
+		String style = u.group;
+		List<GearItem> now = trial.get(style);
+		if (now == null)
+		{
+			now = Collections.emptyList();
+			for (Analysis.Setup st : last.setups)
+			{
+				if (st.style.equals(style))
+				{
+					now = st.items;
+				}
 			}
 		}
-		unlocks(a.upgrades.getOrDefault(style, Collections.emptyList()));
+		List<GearItem> next = now;
+		if (takeOff)
+		{
+			for (GearItem g : u.from)
+			{
+				next = next == null ? null : fit.tryOn(style, next, g);
+			}
+			if (u.from.isEmpty())
+			{
+				next = new ArrayList<>(now);
+				next.remove(u.target);
+			}
+		}
+		else
+		{
+			next = fit.tryOn(style, now, u.target);
+		}
+		if (next == null)
+		{
+			trialNote = u.target.name + " can't go on with your " + (takeOff ? "setup" : "two-handed weapon") + ".";
+		}
+		else
+		{
+			trial.put(style, next);
+		}
+		Focus.View v = viewOf(style);
+		if (focus.view != v)
+		{
+			chosen(combat(v, focus.target, focus.monster));
+		}
+		else
+		{
+			fillUpgrades();
+		}
 	}
 
 	/** Opens (or refreshes) the progression window for one style's slot. */
@@ -1054,7 +1207,7 @@ public final class GearPanel extends PluginPanel
 	{
 		Upgrade u = t.pick;
 		JPanel row = Look.card(affordColor(u));
-		row.add(Look.icon(items, u.target.id), BorderLayout.WEST);
+		row.add(tryIcon(u), BorderLayout.WEST);
 		row.add(Look.text("<b>" + Look.escape(t.slot) + "</b>: " + Look.escape(u.target.name) + "<br><font color='"
 			+ Look.hex(Look.GAIN) + "'>" + Look.escape(u.gainLabel) + "</font> · " + Look.escape(shortCost(u)),
 			Look.WIDTH - 72, Look.TEXT, true), BorderLayout.CENTER);
@@ -1146,7 +1299,7 @@ public final class GearPanel extends PluginPanel
 		boolean expanded = open.contains(key);
 		Color ac = affordColor(u);
 		JPanel c = Look.card(ac);
-		c.add(Look.icon(items, u.target.id), BorderLayout.WEST);
+		c.add(tryIcon(u), BorderLayout.WEST);
 		JPanel body = Look.column(null);
 		int w = Look.WIDTH - 76;
 		StringBuilder top = new StringBuilder();

@@ -346,6 +346,7 @@ public final class Engine
 		List<Upgrade> overall = Collections.emptyList();
 		List<String> wiki = Collections.emptyList();
 		java.util.function.BiFunction<String, Slot, Progression> paths = null;
+		Analysis.Fitting fitting = null;
 		if (player.levelsKnown())
 		{
 			Set<Integer> ownedIds = new HashSet<>();
@@ -375,11 +376,32 @@ public final class Engine
 					return u.progression(Dps.Style.valueOf(style.toUpperCase(java.util.Locale.ROOT)), slot);
 				}
 			};
+			fitting = new Analysis.Fitting()
+			{
+				@Override
+				public List<GearItem> tryOn(String style, List<GearItem> setup, GearItem item)
+				{
+					synchronized (u)
+					{
+						return u.tryOn(Dps.Style.valueOf(style.toUpperCase(java.util.Locale.ROOT)), setup, item);
+					}
+				}
+
+				@Override
+				public double dps(String style, List<GearItem> setup)
+				{
+					synchronized (u)
+					{
+						return u.dpsOf(Dps.Style.valueOf(style.toUpperCase(java.util.Locale.ROOT)), setup);
+					}
+				}
+			};
 		}
 		Analysis a = new Analysis(player, Collections.unmodifiableMap(gear), Collections.unmodifiableList(redundant),
 			Collections.unmodifiableList(kept), setups, upgrades, tracks, overall, cash, focus);
 		a.wikiTables = wiki;
 		a.paths = paths;
+		a.fitting = fitting;
 		return a;
 	}
 

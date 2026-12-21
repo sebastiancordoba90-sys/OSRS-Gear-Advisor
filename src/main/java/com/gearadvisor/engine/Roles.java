@@ -138,6 +138,16 @@ final class Roles
 				primary = primary == null ? names[k] : primary;
 			}
 		}
+		if (!weapon && (i.hasTag("slayer-task") || i.hasTag("undead")))
+		{   // its bonus is an effect, not stats: a slayer helmet on task or a salve amulet can be any style's best
+			for (Role r : new Role[]{Role.MELEE, Role.RANGED, Role.MAGIC})
+			{
+				if (out.stream().noneMatch(p -> p.role == r))
+				{
+					out.add(new Purpose(r, slot, -1, null));
+				}
+			}
+		}
 		if (!weapon && i.prayer > 0)
 		{
 			out.add(new Purpose(Role.PRAYER, slot, -1, null));

@@ -42,6 +42,24 @@ public final class Analysis
 		return wikiTables;
 	}
 
+	/** Tries gear on a setup and works out its DPS, on demand; null when levels aren't known yet. */
+	public interface Fitting
+	{
+		/** The setup with the item on (what it displaces taken off); null when it can't go on. */
+		List<com.gearadvisor.data.GearItem> tryOn(String style, List<com.gearadvisor.data.GearItem> setup,
+			com.gearadvisor.data.GearItem item);
+
+		double dps(String style, List<com.gearadvisor.data.GearItem> setup);
+	}
+
+	Fitting fitting;
+
+	/** Trying gear on, or null before your levels are known. */
+	public Fitting fitting()
+	{
+		return fitting;
+	}
+
 	/** Builds a slot's progression tree on demand ("Melee", WEAPON); null when levels aren't known yet. */
 	java.util.function.BiFunction<String, com.gearadvisor.data.Slot, Progression> paths;
 

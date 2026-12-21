@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Trying gear on (after the fifth in-client test):
+  - Under a style's equipment grid: the next upgrade for every slot. Clicking a slot shows its steps (a second click,
+    or *All slots*, goes back); its full progression opens from *View detailed list*, no longer on every click.
+  - Clicking an upgrade's icon puts it on in that style's setup, with the DPS shown as before → after; *Reset* goes
+    back to your setup.
+  - On a slayer task every style searches with your slayer helmet or black mask (it had no melee role, so melee never
+    tried it); the salve amulet likewise.
+  - With a searched monster, your setup follows the Wiki's tiers in the slots its table covers (the Scorching bow at
+    Doom, not the sunlight crossbow), DPS deciding within a tier. The Scorching bow's 30% demonbane is modelled.
+
 - Progression trees (after the fourth in-client test):
   - Clicking a slot (or *Progression tree*) opens a window with that slot's whole path, weakest step to best in slot:
     DPS bands of items in your best set, or the Wiki's tiers for a searched monster. It marks where you are and what

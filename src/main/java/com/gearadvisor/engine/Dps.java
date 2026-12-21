@@ -713,6 +713,11 @@ final class Dps
 			{
 				dmg *= 1.6;
 			}
+			else if (style == Style.RANGED && w.startsWith("scorching bow"))
+			{   // its 30% damage adds to an imbued slayer helmet's 15% (45%, not 49.5%)
+				acc *= 1.3;
+				dmg = dmg > 1 ? dmg + 0.3 : dmg * 1.3;
+			}
 		}
 		if (dragon)
 		{
