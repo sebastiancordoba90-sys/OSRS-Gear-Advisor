@@ -130,17 +130,17 @@ public final class Analysis
 		/** Why it can't be the one, or what it costs you to use ("Two-handed: your shield comes off"); null when none. */
 		public final String note;
 		public final boolean usable;
-		/** How to get it, priced; null when you own it. */
-		public final Upgrade how;
+		/** Its GE price when you don't own it; 0 when unknown or untradeable. */
+		public final long price;
 
-		Spec(GearItem item, boolean owned, int tier, String note, boolean usable, Upgrade how)
+		Spec(GearItem item, boolean owned, int tier, String note, boolean usable, long price)
 		{
 			this.item = item;
 			this.owned = owned;
 			this.tier = tier;
 			this.note = note;
 			this.usable = usable;
-			this.how = how;
+			this.price = price;
 		}
 	}
 

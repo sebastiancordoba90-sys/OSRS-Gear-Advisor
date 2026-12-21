@@ -146,18 +146,24 @@ final class Upgrades
 			Rec rec = null;
 			GearItem[] bestSet = set;
 			double bestDps = Double.NEGATIVE_INFINITY;
+			boolean bestFollows = false;
 			Monster one = searched();
 			for (Rec r : one == null ? Collections.<Rec>emptyList() : one.recs())
 			{
 				if (r.style.equals(s.key))
 				{
 					GearItem[] t = lo.withVoid(wikiSet(s, lo, set, r, anyWearable));
+					GearItem w = t[Slot.WEAPON.ordinal()];
+					// a table whose weapon you have beats one you can't follow (its Chinchompas when you have none)
+					boolean follows = !r.covers(Slot.WEAPON) || w != null && (r.tierOf(Slot.WEAPON, w.id) >= 0
+						|| listedFamily(r, w));
 					double d = lo.dps(t);
-					if (d > bestDps + 1e-9)
+					if (follows && !bestFollows || follows == bestFollows && d > bestDps + 1e-9)
 					{
 						rec = r;
 						bestSet = t;
 						bestDps = d;
+						bestFollows = follows;
 					}
 				}
 			}
@@ -174,6 +180,23 @@ final class Upgrades
 	}
 
 	private static final String FAMILY = "~";
+
+	/** Whether the table names a copy of the weapon (your Bow of Faerdhinen (c) for its Bow of Faerdhinen). */
+	private boolean listedFamily(Rec r, GearItem w)
+	{
+		for (int[] tier : r.tiers(Slot.WEAPON))
+		{
+			for (int id : tier)
+			{
+				GearItem g = ds.get(id);
+				if (g != null && (g.page().equals(w.page()) || family(g.name).equals(family(w.name))))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
 
 	/** An item's name without its trailing variants: "Ring of suffering (ri)" and "(i)" are both "Ring of suffering". */
 	static String family(String name)
@@ -534,22 +557,42 @@ final class Upgrades
 		}
 		Rec r = rec(s);
 		Monster one = searched();
+		// the special rows of the monster's tables: the one your setup follows first, then its other tables of the
+		// style (Kree'arra's Chinchompas table has none; its Tbow / Bowfa one brings a Zaryte crossbow or blowpipe)
 		Map<Integer, Integer> tierOf = new LinkedHashMap<>();
-		if (r != null && r.special().length > 0)
+		List<Rec> tables = new ArrayList<>();
+		if (r != null)
 		{
-			int[][] t = r.special();
+			tables.add(r);
+		}
+		if (one != null)
+		{
+			for (Rec x : one.recs())
+			{
+				if (x != r && x.style.equals(s.key))
+				{
+					tables.add(x);
+				}
+			}
+		}
+		for (Rec x : tables)
+		{
+			int[][] t = x.special();
 			for (int i = 0; i < t.length; i++)
 			{
 				for (int id : t[i])
 				{
-					tierOf.putIfAbsent(id, i);
+					tierOf.merge(id, i, Math::min);
 				}
 			}
 		}
+		boolean wikiNames = !tierOf.isEmpty();
 		List<GearItem> order = new ArrayList<>();
 		Set<String> seen = new HashSet<>();
 		int ideas = 0;
-		for (int id : tierOf.isEmpty() ? ds.popularSpecs(s.key) : new ArrayList<>(tierOf.keySet()))
+		List<Integer> named = new ArrayList<>(tierOf.keySet());
+		named.sort(Comparator.comparingInt(tierOf::get));
+		for (int id : tierOf.isEmpty() ? ds.popularSpecs(s.key) : named)
 		{
 			GearItem g = ds.get(id);
 			if (g == null || g.specEnergy <= 0 || !seen.add(g.page()))
@@ -606,10 +649,19 @@ final class Upgrades
 					break;
 				}
 			}
-			Upgrade how = own ? null : cost(label(s), "Special attack", Collections.emptyList(), g, MIN_GAIN,
-				"Special attack, " + g.specEnergy + "% energy", MIN_GAIN);
+			long price = own || !g.tradeable ? 0 : Math.max(0, prices.buy(g.id));
+			if (own && Engine.worn(g))
+			{
+				notes.add("Uncharged: charge it first");
+			}
+			// with the Wiki naming specs for this fight, only those are brought (no Scorching bow at Kree'arra)
+			boolean fits = !wikiNames || tier != null;
+			if (own && !fits)
+			{
+				notes.add("Not one the Wiki brings here");
+			}
 			out.add(new Analysis.Spec(g, own, tier == null ? -1 : tier, notes.isEmpty() ? null : String.join(". ", notes),
-				own && needs == null && hurts, how));
+				own && needs == null && hurts && fits, price));
 		}
 		return out;
 	}

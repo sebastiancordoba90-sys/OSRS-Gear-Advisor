@@ -20,7 +20,7 @@ import java.util.Map;
  * between 15% and 85% of the max, accuracy rolled twice), and target bonuses ({@link #bonus}): the salve amulets
  * against undead, else the black mask or slayer helmet on a slayer task; then demonbane (Arclight, Emberlight,
  * Silverlight, Darklight), dragonbane (dragon hunter lance and crossbow) and the keris against kalphites. Not
- * modelled: special attacks, set effects other than void, the twisted bow's scaling, blowpipe darts, and powered
+ * modelled: special attacks, set effects other than void, blowpipe darts, and powered
  * staves not listed in {@link #builtIn}.
  */
 final class Dps
@@ -340,6 +340,7 @@ final class Dps
 			return Hit.NONE;
 		}
 		long defRoll = (long) (m.defenceLevel + 9) * (m.def[defType] + 64);
+		int[] tbow = w.name.startsWith("Twisted bow") ? twistedBow(m) : null;
 		Hit best = Hit.NONE;
 		for (boolean accurate : new boolean[]{true, false})   // accurate, then rapid (one tick faster)
 		{
@@ -359,6 +360,11 @@ final class Dps
 			double[] b = bonus(Style.RANGED, t, c, m);
 			atkRoll = (long) (atkRoll * b[0]);
 			max = (int) (max * b[1]);
+			if (tbow != null)
+			{
+				atkRoll = atkRoll * tbow[0] / 100;
+				max = max * tbow[1] / 100;
+			}
 			if (m.corp)
 			{
 				max /= 2;   // the Corporeal Beast halves every ranged hit
@@ -893,6 +899,23 @@ final class Dps
 	}
 
 	/** {full void set whose helm matches the style, elite top and robe}: a ranger helm boosts ranged only. */
+	private static final java.util.Set<String> COX_BOSSES = java.util.Set.of("Great Olm", "Tekton", "Vasa Nistirio",
+		"Vespula", "Muttadile", "Vanguard", "Ice demon");
+
+	/**
+	 * The twisted bow's {accuracy %, damage %} against a monster: it grows with the target's magic level (capped at 250,
+	 * 350 in the Chambers of Xeric), accuracy to at most 140% and damage to at most 250% (215% at 250 magic).
+	 */
+	static int[] twistedBow(Monster m)
+	{
+		boolean cox = COX_BOSSES.contains(m.name) || "Chambers of Xeric".equals(m.part());
+		int magic = Math.min(m.magicLevel, cox ? 350 : 250);
+		int t = 3 * magic / 10;
+		int acc = 140 + (10 * t - 10) / 100 - (t - 100) * (t - 100) / 100;
+		int dmg = 250 + (10 * t - 14) / 100 - (t - 140) * (t - 140) / 100;
+		return new int[]{Math.max(0, Math.min(acc, 140)), Math.max(0, Math.min(dmg, 250))};
+	}
+
 	/**
 	 * A corpbane weapon: on stab it does full damage to the Corporeal Beast. The Wiki's list: spears (not hastae or the
 	 * lance), halberds, Osmumten's fang and the Thunder khopesh.

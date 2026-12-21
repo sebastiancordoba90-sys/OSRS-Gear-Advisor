@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Kree'arra's spec and bow (after the ninth in-client test):
+  - The twisted bow's scaling with the target's magic level is modelled (up to 140% accuracy and 215% damage at 250
+    magic, 350 in the Chambers of Xeric); before, a Scorching bow could look better.
+  - Of a monster's Wiki tables, one whose weapon you have wins over one you can't follow (its Chinchompas when you
+    have none).
+  - The spec comes from all of the monster's tables for the style; when the Wiki names spec weapons for a fight, only
+    those are brought (the blowpipe at Kree'arra, never a Scorching bow, whose spec only binds demons). An uncharged
+    copy says so.
+
 - Special attack slot: under each style's equipment grid, the spec weapon you'd bring and its energy. It's the
   searched monster's Wiki pick (the special row of its recommended-equipment table, e.g. the Elder maul at Corp), else
   the spec weapons the Wiki's guides bring most. Click it for every option: yours and ones to get (priced), each with

@@ -470,6 +470,19 @@ public class TargetsTest
 	}
 
 	@Test
+	public void atKreearraTheTwistedBowShootsAndTheBlowpipeSpecs()
+	{
+		int[] tb = Dps.twistedBow(ds.monster("Kree'arra"));
+		assertTrue(tb[0] > 100 && tb[1] > 150);   // Kree'arra's 200 magic: well over a plain bow
+		Analysis.Setup r = analyse(focus(Focus.View.RANGED, "Kree'arra"), "Twisted bow", "Dragon arrow",
+			"Toxic blowpipe", "Scorching bow", "Black chinchompa").setups.get(1);
+		assertTrue(r.items.toString(), r.items.contains(item("Twisted bow")));
+		assertEquals(item("Toxic blowpipe"), r.spec);
+		r.specs.stream().filter(o -> o.item.name.equals("Scorching bow")).findFirst()
+			.ifPresent(o -> assertFalse(o.toString(), o.usable));
+	}
+
+	@Test
 	public void gearTheWikiDoesntListStaysWhenItsBetter()
 	{
 		// the Sire's ranged table lists rupture, fury, glory: an anguish isn't swapped for a glory

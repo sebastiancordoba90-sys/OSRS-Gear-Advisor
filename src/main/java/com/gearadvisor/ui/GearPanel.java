@@ -1325,8 +1325,7 @@ public final class GearPanel extends PluginPanel
 			h.append(o.item == setup.spec ? " · <span style='color:#7fd67f'>your spec</span>" : "");
 			h.append("<br>").append(o.item.specEnergy).append("% energy");
 			h.append(o.tier == 0 ? " · the Wiki's pick" : o.tier > 0 ? " · Wiki tier " + (o.tier + 1) : "");
-			h.append(o.owned ? " · yours" : o.how != null && o.how.price != Long.MIN_VALUE && o.how.price > 0
-				? " · " + gp(o.how.price) : o.item.tradeable ? "" : " · untradeable");
+			h.append(o.owned ? " · yours" : o.price > 0 ? " · " + gp(o.price) : o.item.tradeable ? "" : " · untradeable");
 			if (o.item.specText != null)
 			{
 				h.append("<br><span style='color:#a0a0a0'>").append(Look.escape(o.item.specText)).append("</span>");
